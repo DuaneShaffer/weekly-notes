@@ -1,0 +1,176 @@
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { TopBar } from '../components/TopBar'
+import { Sheet } from '../components/Sheet'
+import { ChevronRight } from '../components/Icons'
+import { LoadError, Loading, NotFound } from '../components/States'
+import { useQuery } from '../hooks/useQuery'
+import { createSession, getProject, listQuestions, listSessions, summarizeSessions } from '../db/repo'
+import { todayLocal } from '../lib/dates'
+import { groupBySection } from '../lib/sections'
+import { SessionRow } from './SessionRow'
+
+async function loadProject(projectId: string) {
+  const project = await getProject(projectId)
+  if (!project) return null
+  const [questions, sessions] = await Promise.all([listQuestions(projectId), listSessions(projectId)])
+  return { project, questions, sessions: await summarizeSessions(sessions) }
+}
+
+export function ProjectPage() {
+  const { projectId = '' } = useParams()
+  const navigate = useNavigate()
+  const { data, error } = useQuery(() => loadProject(projectId), [projectId])
+  const [startOpen, setStartOpen] = useState(false)
+  const [date, setDate] = useState(todayLocal)
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  if (error) return <LoadError error={error} />
+  if (data === undefined) return <Loading />
+  if (data === null) return <NotFound what="Project" />
+
+  const { project, questions, sessions } = data
+  const today = sessions.find((s) => s.session.date === todayLocal())
+
+  async function start(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    const session = await createSession(project.id, { date, title })
+    navigate(`/sessions/${session.id}/q/${questions[0].id}`)
+  }
+
+  function openStart() {
+    setDate(todayLocal())
+    setTitle('')
+    setBusy(false)
+    setStartOpen(true)
+  }
+
+  return (
+    <div className="screen">
+      <TopBar
+        back={{ to: '/', label: 'Home' }}
+        actions={
+          <Link className="bar-button" to={`/projects/${project.id}/edit`}>
+            Edit
+          </Link>
+        }
+      />
+      <main className="content stack">
+        <header>
+          <h1 className="page-title">{project.name}</h1>
+          {project.description && <p className="subtitle">{project.description}</p>}
+        </header>
+
+        {questions.length === 0 ? (
+          <div className="empty">
+            <h2>Add this project’s questions</h2>
+            <p>Import them from a PDF and check the results, or type them in yourself.</p>
+            <Link className="button primary block" to={`/projects/${project.id}/import`}>
+              Import from PDF
+            </Link>
+            <Link className="button block" to={`/projects/${project.id}/questions`}>
+              Write questions
+            </Link>
+          </div>
+        ) : today ? (
+          <div className="button-row">
+            <Link className="button primary" to={`/sessions/${today.session.id}`}>
+              Continue today’s session
+            </Link>
+            <button type="button" className="button" style={{ flex: '0 0 auto' }} onClick={openStart}>
+              New
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="button primary block" onClick={openStart}>
+            Start new session
+          </button>
+        )}
+
+        {sessions.length > 0 && (
+          <section>
+            <div className="section-heading">
+              <h2>
+                Sessions <span className="count">{sessions.length}</span>
+              </h2>
+            </div>
+            <ul className="list">
+              {sessions.map((summary) => (
+                <li key={summary.session.id}>
+                  <SessionRow summary={summary} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {questions.length > 0 && (
+          <section>
+            <div className="section-heading">
+              <h2>
+                Questions <span className="count">{questions.length}</span>
+              </h2>
+              <span style={{ display: 'flex', gap: 18 }}>
+                <Link to={`/projects/${project.id}/import`}>Import</Link>
+                <Link to={`/projects/${project.id}/questions`}>Edit</Link>
+              </span>
+            </div>
+            <ul className="list">
+              {groupBySection(questions).map((group) => (
+                <li key={group.key}>
+                  {group.section && <div className="list-group-label">{group.section}</div>}
+                  <ul className="list">
+                    {group.items.map(({ item: q, index }) => (
+                      <li key={q.id}>
+                        <Link className="row" to={`/questions/${q.id}`}>
+                          <span className="q-number">{index + 1}</span>
+                          <span className="row-main clamp-2">{q.text}</span>
+                          <span className="row-chevron">
+                            <ChevronRight />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+
+      <Sheet open={startOpen} onClose={() => setStartOpen(false)} label="Start new session">
+        <form onSubmit={start}>
+          <h2>Start new session</h2>
+          <p>
+            {questions.length} questions from {project.name}.
+          </p>
+          <label className="field">
+            <span className="field-label">Date</span>
+            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          </label>
+          <label className="field">
+            <span className="field-label">Title</span>
+            <input
+              className="input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Optional, such as “Chapter 4”"
+              maxLength={120}
+            />
+          </label>
+          <div className="sheet-actions">
+            <button type="submit" className="button primary block" disabled={busy || !date}>
+              Start session
+            </button>
+            <button type="button" className="button plain block" onClick={() => setStartOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </Sheet>
+    </div>
+  )
+}

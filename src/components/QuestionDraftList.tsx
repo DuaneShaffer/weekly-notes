@@ -1,0 +1,129 @@
+import { useRef } from 'react'
+import { ArrowDown, ArrowUp, Merge, Trash } from './Icons'
+import { useAutoGrow } from '../hooks/useAutoGrow'
+
+export interface DraftItem {
+  key: string
+  id?: string
+  text: string
+  section: string
+  include: boolean
+  page?: number
+}
+
+interface DraftListProps {
+  items: DraftItem[]
+  onChange: (items: DraftItem[]) => void
+  /** Import review shows include toggles and merge; the editor shows reordering. */
+  mode: 'edit' | 'review'
+}
+
+function DraftText({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useAutoGrow(ref, value)
+  return (
+    <textarea
+      ref={ref}
+      className="textarea"
+      rows={2}
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.value)}
+      style={{ overflow: 'hidden', resize: 'none' }}
+    />
+  )
+}
+
+export function QuestionDraftList({ items, onChange, mode }: DraftListProps) {
+  const update = (index: number, patch: Partial<DraftItem>) =>
+    onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+  const move = (index: number, delta: number) => {
+    const next = [...items]
+    const [item] = next.splice(index, 1)
+    next.splice(index + delta, 0, item)
+    onChange(next)
+  }
+  const remove = (index: number) => onChange(items.filter((_, i) => i !== index))
+  const mergeUp = (index: number) => {
+    const next = [...items]
+    const above = next[index - 1]
+    next[index - 1] = { ...above, text: `${above.text.trim()} ${next[index].text.trim()}`.trim() }
+    next.splice(index, 1)
+    onChange(next)
+  }
+
+  let shown = 0
+  return (
+    <ol className="edit-list">
+      {items.map((item, index) => {
+        const number = item.include ? ++shown : null
+        return (
+          <li key={item.key} className={`edit-item ${item.include ? '' : 'excluded'}`}>
+            <span className="q-number">{number ?? '–'}</span>
+            <DraftText value={item.text} onChange={(text) => update(index, { text })} label={`Question ${index + 1}`} />
+            <input
+              className="input"
+              style={{ gridColumn: 2 }}
+              value={item.section}
+              placeholder="Section (optional)"
+              aria-label={`Section for question ${index + 1}`}
+              onChange={(e) => update(index, { section: e.target.value })}
+            />
+            <div className="edit-tools">
+              {mode === 'review' && (
+                <label className="include-toggle">
+                  <input
+                    type="checkbox"
+                    className="checkbox"
+                    checked={item.include}
+                    onChange={(e) => update(index, { include: e.target.checked })}
+                  />
+                  Include
+                </label>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Move up"
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                <ArrowUp />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Move down"
+                disabled={index === items.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowDown />
+              </button>
+              {mode === 'review' && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Join with the question above"
+                  disabled={index === 0}
+                  onClick={() => mergeUp(index)}
+                >
+                  <Merge />
+                  Join above
+                </button>
+              )}
+              <button type="button" className="icon-button danger" aria-label="Delete" onClick={() => remove(index)}>
+                <Trash />
+              </button>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+let keyCounter = 0
+export function draftKey(): string {
+  keyCounter += 1
+  return `d${keyCounter}`
+}

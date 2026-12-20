@@ -1,0 +1,142 @@
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { TopBar } from '../components/TopBar'
+import { NotesEditor } from '../components/NotesEditor'
+import { HistoryList } from '../components/History'
+import { LoadError, Loading, NotFound } from '../components/States'
+import { useQuery } from '../hooks/useQuery'
+import { savesSettled } from '../hooks/useAutosave'
+import {
+  getAnswer,
+  getProject,
+  getQuestion,
+  getQuestionHistory,
+  getSession,
+  getSessionAnswers,
+  listQuestions,
+  saveAnswer,
+} from '../db/repo'
+import type { Question } from '../db/types'
+
+async function loadContext(sessionId: string) {
+  await savesSettled()
+  const session = await getSession(sessionId)
+  if (!session) return null
+  const [project, questions, answers] = await Promise.all([
+    getProject(session.projectId),
+    listQuestions(session.projectId),
+    getSessionAnswers(sessionId),
+  ])
+  if (!project) return null
+  const answered = new Set([...answers.values()].filter((a) => a.notes.trim()).map((a) => a.questionId))
+  return { session, project, questions, answered }
+}
+
+export function SessionQuestionPage() {
+  const { sessionId = '', questionId = '' } = useParams()
+  const navigate = useNavigate()
+  const context = useQuery(() => loadContext(sessionId), [sessionId])
+  const current = useQuery(async () => {
+    await savesSettled()
+    const [question, answer, history] = await Promise.all([
+      getQuestion(questionId),
+      getAnswer(sessionId, questionId),
+      getQuestionHistory(questionId, { excludeSessionId: sessionId }),
+    ])
+    return question ? { question, answer, history } : null
+  }, [sessionId, questionId])
+
+  if (context.error || current.error) return <LoadError error={context.error ?? current.error} />
+  if (context.data === null) return <NotFound what="Session" />
+  if (current.data === null) return <NotFound what="Question" />
+  if (!context.data) return <Loading />
+
+  const { session, questions, answered } = context.data
+  const loaded = current.data?.question.id === questionId ? current.data : undefined
+  const question = questions.find((q) => q.id === questionId) ?? loaded?.question
+  if (!question) return <Loading />
+  const index = questions.findIndex((q) => q.id === question.id)
+  const previous: Question | undefined = questions[index - 1]
+  const next: Question | undefined = questions[index + 1]
+  const go = (q: Question) => {
+    navigate(`/sessions/${session.id}/q/${q.id}`, { replace: true })
+    window.scrollTo(0, 0)
+  }
+
+  return (
+    <div className="screen">
+      <TopBar
+        back={{ to: `/sessions/${session.id}`, label: 'Session' }}
+        title={
+          index >= 0 ? (
+            <span className="question-counter">
+              {index + 1} of {questions.length}
+            </span>
+          ) : (
+            'Archived question'
+          )
+        }
+      />
+      <main className="content stack">
+        <nav className="progress-dots" aria-label="Questions">
+          {questions.map((q, i) => (
+            <button
+              key={q.id}
+              type="button"
+              className={`progress-dot ${answered.has(q.id) ? 'done' : ''} ${q.id === question.id ? 'current' : ''}`}
+              aria-label={`Question ${i + 1}${answered.has(q.id) ? ', answered' : ''}`}
+              aria-current={q.id === question.id ? 'step' : undefined}
+              onClick={() => go(q)}
+            />
+          ))}
+        </nav>
+
+        <header>
+          {question.section && <p className="question-section">{question.section}</p>}
+          <h1 className="question-text">{question.text}</h1>
+        </header>
+
+        {loaded && (
+          <>
+            <NotesEditor
+              key={`${session.id}:${question.id}`}
+              label="This session’s notes"
+              initialValue={loaded.answer?.notes ?? ''}
+              placeholder="What did the group say?"
+              save={(notes) => saveAnswer(session.id, question.id, notes)}
+            />
+
+            <section>
+              <div className="section-heading">
+                <h2>
+                  Earlier answers <span className="count">{loaded.history.length || ''}</span>
+                </h2>
+              </div>
+              <HistoryList
+                entries={loaded.history}
+                emptyText="No earlier sessions have notes for this question."
+                linkToSession
+              />
+            </section>
+          </>
+        )}
+      </main>
+
+      <nav className="bottom-bar" aria-label="Question navigation">
+        <div className="bottom-bar-inner">
+          <button type="button" className="button" disabled={!previous} onClick={() => previous && go(previous)}>
+            Previous
+          </button>
+          {next ? (
+            <button type="button" className="button primary" onClick={() => go(next)}>
+              Next
+            </button>
+          ) : (
+            <Link className="button primary" to={`/sessions/${session.id}`}>
+              Done
+            </Link>
+          )}
+        </div>
+      </nav>
+    </div>
+  )
+}
