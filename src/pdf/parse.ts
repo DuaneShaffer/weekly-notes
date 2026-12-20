@@ -16,15 +16,30 @@ export interface ParseResult {
 const NUMBERED = /^(?:(?:q(?:uestion)?|#)\s*)?(\d{1,3})\s*[.):\]](?!\d)\s*(.*)$/i
 const NUMBERED_WORD = /^q(?:uestion)?\s*(\d{1,3})\s+(\S.*)$/i
 const LETTERED = /^\(?[a-h][.)]\s+\S/
-const BULLET = /^[•▪◦●○■□➢►‣⁃∙·*–—-]\s*(?=\S)/
+/** Common bullet marks, or a lone non-ASCII glyph before a capitalised word (icon fonts often map bullets to letters like "Ė"). */
+const BULLET = /^(?:[•▪◦●○■□➢►‣⁃∙·*–—-]|[^\x00-\x7F\s](?=\s+\p{Lu}))\s*(?=\S)/u
 const PAGE_NUMBER = /^(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?$/i
 
 interface Line extends TextLine {
   clean: string
 }
 
+const REAL_WORDS_ENDING_IN_F = new Set(['of', 'if', 'off', 'half', 'chief', 'brief', 'leaf', 'staff', 'stuff', 'cliff', 'proof', 'roof', 'belief', 'grief', 'thief', 'chef', 'deaf', 'golf', 'wolf', 'beef', 'reef', 'serf', 'surf', 'turf', 'loaf', 'oaf', 'elf', 'calf'])
+
+/**
+ * Some PDFs extract the "fi" and "fl" ligatures with a stray space, as in
+ * "f rom" or "benef it". Rejoin them unless the first part is a real word.
+ */
+function repairLigatures(text: string): string {
+  return text.replace(/\b(\p{L}*f) (?=[ilr]\p{Ll})/gu, (match, word: string) => {
+    const lower = word.toLowerCase()
+    if (REAL_WORDS_ENDING_IN_F.has(lower) || lower.endsWith('self')) return match
+    return word
+  })
+}
+
 function normalize(text: string): string {
-  return text.replace(/\s+/g, ' ').trim()
+  return repairLigatures(text.replace(/\s+/g, ' ').trim())
 }
 
 function numberedStart(text: string): { number: number; rest: string } | null {
@@ -65,7 +80,7 @@ function joinBareNumbers(lines: Line[]): Line[] {
     const line = lines[i]
     const start = numberedStart(line.clean)
     const next = lines[i + 1]
-    if (start && !start.rest && next && !numberedStart(next.clean)) {
+    if (start && !start.rest && next && !numberedStart(next.clean) && next.gapBefore < PARAGRAPH_GAP) {
       out.push({ ...line, clean: `${line.clean} ${next.clean}` })
       i++
     } else {
@@ -96,8 +111,29 @@ function looksLikeHeading(line: Line, next: Line | undefined, bodySize: number):
   return words <= 8 && startsBlock && leadsIntoQuestion && /^\p{Lu}/u.test(text)
 }
 
+const MINOR_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with'])
+
+/** "WEEKLY PD GROUP CHECK-IN" becomes "Weekly PD Group Check-In"; two-letter words are kept as acronyms. */
+function titleCase(text: string): string {
+  return text
+    .split(' ')
+    .map((word, i) =>
+      word
+        .split('-')
+        .map((part, j) => {
+          const lower = part.toLowerCase()
+          if (i > 0 && j === 0 && MINOR_WORDS.has(lower)) return lower
+          if (j === 0 && part.replace(/[^\p{L}]/gu, '').length <= 2) return part
+          return lower.replace(/\p{L}/u, (c) => c.toUpperCase())
+        })
+        .join('-'),
+    )
+    .join(' ')
+}
+
 function headingText(text: string): string {
-  return text.replace(/:$/, '').trim()
+  const trimmed = text.replace(/:$/, '').trim()
+  return isAllCaps(trimmed) ? titleCase(trimmed) : trimmed
 }
 
 function parseNumbered(lines: Line[], bodySize: number): ParsedQuestion[] {
@@ -120,8 +156,9 @@ function parseNumbered(lines: Line[], bodySize: number): ParsedQuestion[] {
     } else if (current) {
       const q: ParsedQuestion = current
       const afterCompleteQuestion = /\?["”')]?$/.test(q.text) && line.gapBefore >= PARAGRAPH_GAP
-      if (afterCompleteQuestion) finish()
-      else if (LETTERED.test(line.clean)) q.text = `${q.text}\n${line.clean}`
+      if (LETTERED.test(line.clean)) q.text = `${q.text}\n${line.clean}`
+      else if (BULLET.test(line.clean)) q.text = `${q.text}\n• ${line.clean.replace(BULLET, '')}`
+      else if (afterCompleteQuestion) finish()
       else q.text = appendText(q.text, line.clean)
     }
   })
@@ -147,7 +184,8 @@ function paragraphs(lines: Line[], bodySize: number): Paragraph[] {
       return
     }
     const bullet = BULLET.test(line.clean)
-    const text = line.clean.replace(BULLET, '')
+    const numbered = numberedStart(line.clean)
+    const text = numbered?.rest || line.clean.replace(BULLET, '')
     if (!current || bullet || line.gapBefore >= PARAGRAPH_GAP) {
       current = { text, page: line.page, section, bullet }
       out.push(current)

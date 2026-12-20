@@ -9,13 +9,14 @@ import { useQuery } from '../hooks/useQuery'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
 import { appendQuestions, getProject, listQuestions, saveQuestions } from '../db/repo'
 import { linesFromPlainText, type TextLine } from '../pdf/lines'
+import { termsFor } from '../lib/terms'
 import { linesToText, parseQuestions, type ParseStrategy } from '../pdf/parse'
 
 type Step =
   | { kind: 'choose'; error?: string }
   | { kind: 'reading'; fileName: string }
   | { kind: 'paste' }
-  | { kind: 'review'; source: string; strategy: ParseStrategy; rawText: string }
+  | { kind: 'review'; source: string; strategy: ParseStrategy; lines: TextLine[]; pageCount: number; pages: number[] }
 
 const STRATEGY_NOTES: Record<ParseStrategy, string> = {
   numbered: 'Questions were found by their numbering.',
@@ -46,8 +47,10 @@ export function ImportPage() {
   if (data === null) return <NotFound what="Project" />
   const { project, existing } = data
 
-  function review(lines: TextLine[], source: string) {
-    const result = parseQuestions(lines)
+  function review(lines: TextLine[], source: string, pages?: number[]) {
+    const pageCount = Math.max(1, ...lines.map((l) => l.page))
+    const selected = pages ?? Array.from({ length: pageCount }, (_, i) => i + 1)
+    const result = parseQuestions(lines.filter((l) => selected.includes(l.page)))
     const includeByDefault = result.strategy !== 'paragraphs'
     setItems(
       result.questions.map((q) => ({
@@ -58,8 +61,14 @@ export function ImportPage() {
         page: q.page,
       })),
     )
-    setStep({ kind: 'review', source, strategy: result.strategy, rawText: linesToText(lines) })
-    window.scrollTo(0, 0)
+    setStep({ kind: 'review', source, strategy: result.strategy, lines, pageCount, pages: selected })
+    if (!pages) window.scrollTo(0, 0)
+  }
+
+  function togglePage(page: number) {
+    if (step.kind !== 'review') return
+    const pages = step.pages.includes(page) ? step.pages.filter((p) => p !== page) : [...step.pages, page].sort((a, b) => a - b)
+    review(step.lines, step.source, pages)
   }
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
@@ -174,12 +183,27 @@ export function ImportPage() {
               </p>
             </header>
 
+            {step.pageCount > 1 && (
+              <fieldset className="page-picker">
+                <legend className="field-label">Pages to use</legend>
+                <div className="chips">
+                  {Array.from({ length: step.pageCount }, (_, i) => i + 1).map((page) => (
+                    <label key={page} className="chip">
+                      <input type="checkbox" checked={step.pages.includes(page)} onChange={() => togglePage(page)} />
+                      <span>{page}</span>
+                    </label>
+                  ))}
+                </div>
+                <span className="field-hint">Changing pages finds the questions again and discards edits below.</span>
+              </fieldset>
+            )}
+
             <details>
               <summary>Show the extracted text</summary>
-              <pre className="raw-text">{step.rawText}</pre>
+              <pre className="raw-text">{linesToText(step.lines.filter((l) => step.pages.includes(l.page)))}</pre>
             </details>
 
-            {items.length > 0 && <QuestionDraftList items={items} onChange={setItems} mode="review" />}
+            {items.length > 0 && <QuestionDraftList items={items} onChange={setItems} mode="review" terms={termsFor(project)} />}
             <button
               type="button"
               className="button block"

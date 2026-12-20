@@ -35,7 +35,7 @@ Going deeper:
 3. What challenged you?`),
     )
     expect(result.questions.map((q) => [q.section, q.text])).toEqual([
-      ['OPENING', 'How was your week?'],
+      ['Opening', 'How was your week?'],
       ['Going deeper', 'What surprised you?'],
       ['Going deeper', 'What challenged you?'],
     ])
@@ -144,5 +144,61 @@ describe('linesFromItems', () => {
       { text: 'Two', page: 2, fontSize: 12, gapBefore: 99 },
     ])
     expect(text).toBe('— Page 1 —\nOne\n\n— Page 2 —\nTwo')
+  })
+})
+
+describe('layouts seen in real discussion guides', () => {
+  it('treats an icon-font glyph before each prompt as a bullet', () => {
+    const lines: TextLine[] = [
+      { text: 'GUIDE TITLE', page: 1, fontSize: 40, gapBefore: 99 },
+      { text: 'An introduction paragraph that explains the exercise.', page: 1, fontSize: 10, gapBefore: 3 },
+      { text: 'FIRST STEP', page: 1, fontSize: 25, gapBefore: 2 },
+      { text: 'Ė Which part stood out to you? Write it below.', page: 1, fontSize: 10, gapBefore: 2.3 },
+      { text: 'PAUSE', page: 1, fontSize: 25, gapBefore: 2.4 },
+      { text: 'Ė Take a moment to sit quietly. Then read the passage', page: 1, fontSize: 10, gapBefore: 2.3 },
+      { text: 'aloud, slowly.', page: 1, fontSize: 10, gapBefore: 1.4 },
+    ]
+    const result = parseQuestions(lines)
+    expect(result.questions.map((q) => [q.section, q.text])).toEqual([
+      ['First Step', 'Which part stood out to you? Write it below.'],
+      ['Pause', 'Take a moment to sit quietly. Then read the passage aloud, slowly.'],
+    ])
+  })
+
+  it('keeps bulleted follow-ups with their numbered question', () => {
+    expect(texts(`01. What is one change you need to make?
+
+• What would it cost you?
+
+• What makes it hard?
+
+02. Who will help you?`)).toEqual(['What is one change you need to make?\n• What would it cost you?\n• What makes it hard?', 'Who will help you?'])
+  })
+
+  it('does not join a bare number with a heading that follows it', () => {
+    expect(texts(`Answer these for each area:
+01. First?
+02. Second?
+
+Area one
+
+01.
+
+02.`)).toEqual(['First?', 'Second?'])
+  })
+
+  it('repairs words split at a ligature', () => {
+    expect(texts('1. What is the benef it of this f rom your point of view, if it helps?')).toEqual([
+      'What is the benefit of this from your point of view, if it helps?',
+    ])
+  })
+
+  it('title-cases all-caps headings but keeps short acronyms', () => {
+    const lines: TextLine[] = [
+      { text: 'WEEKLY PD GROUP CHECK-IN', page: 1, fontSize: 30, gapBefore: 99 },
+      { text: '1. How did the week go?', page: 1, fontSize: 10, gapBefore: 3 },
+      { text: '2. What is next?', page: 1, fontSize: 10, gapBefore: 3 },
+    ]
+    expect(parseQuestions(lines).questions[0].section).toBe('Weekly PD Group Check-In')
   })
 })

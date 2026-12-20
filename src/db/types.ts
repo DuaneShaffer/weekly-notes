@@ -1,7 +1,13 @@
+export type ProjectKind = 'questions' | 'people'
+
 export interface Project {
   id: string
   name: string
   description: string
+  /** What the project's items are: discussion questions, or people to record notes about each session. */
+  kind: ProjectKind
+  /** Heading over each item's notes; empty means the default for the kind. */
+  notesLabel: string
   createdAt: string
   updatedAt: string
 }

@@ -116,3 +116,21 @@ describe('restore', () => {
     expect(answers.get(question.id)?.notes).toBe('from other device')
   })
 })
+
+describe('project kinds in backups', () => {
+  it('keeps people projects and fills defaults for projects without a kind', async () => {
+    await repo.createProject({ name: 'Prayer group', kind: 'people', notesLabel: 'Prayers & praises' })
+    const data = await readAllData()
+    const legacy = { ...data, projects: [...data.projects, { id: 'old', name: 'Old', description: '', createdAt: data.projects[0].createdAt, updatedAt: data.projects[0].updatedAt }] }
+    const result = validateBackup(makeBackup(legacy as typeof data, 'x'))
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.backup.data.projects.map((p) => [p.name, p.kind, p.notesLabel])).toEqual([
+        ['Prayer group', 'people', 'Prayers & praises'],
+        ['Old', 'questions', ''],
+      ])
+    }
+    const bad = { ...data, projects: [{ ...data.projects[0], kind: 'robots' }] }
+    expect(validateBackup(makeBackup(bad as unknown as typeof data, 'x')).ok).toBe(false)
+  })
+})

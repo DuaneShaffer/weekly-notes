@@ -5,6 +5,7 @@ import { LoadError, Loading, NotFound } from '../components/States'
 import { useQuery } from '../hooks/useQuery'
 import { getProject, getQuestion, getQuestionHistory, listQuestions, listSessions } from '../db/repo'
 import { formatDate } from '../lib/dates'
+import { termsFor } from '../lib/terms'
 
 async function loadQuestion(questionId: string) {
   const question = await getQuestion(questionId)
@@ -32,19 +33,23 @@ export function QuestionPage() {
   const { question, project, history, openSession, position } = data
   const openAnswer = openSession && history.find((h) => h.session.id === openSession.id)
   const earlier = history.filter((h) => h.session.id !== openSession?.id)
+  const terms = termsFor(project)
+  const people = project.kind === 'people'
 
   return (
     <div className="screen">
       <TopBar
         back={{ to: `/projects/${project.id}`, label: project.name }}
-        title={position >= 0 ? `Question ${position + 1}` : 'Archived question'}
+        title={position < 0 ? `Removed ${terms.item}` : people ? '' : `Question ${position + 1}`}
       />
       <main className="content stack">
         <header>
           {question.section && <p className="question-section">{question.section}</p>}
           <h1 className="question-text">{question.text}</h1>
           {question.archived && (
-            <p className="subtitle small">This question was removed from the project. Its answers are kept here.</p>
+            <p className="subtitle small">
+              This {terms.item} was removed from the project. Earlier notes are kept here.
+            </p>
           )}
         </header>
 
@@ -69,10 +74,10 @@ export function QuestionPage() {
         <section>
           <div className="section-heading">
             <h2>
-              {openSession ? 'Earlier answers' : 'All answers'} <span className="count">{earlier.length || ''}</span>
+              {openSession ? terms.earlier : terms.all} <span className="count">{earlier.length || ''}</span>
             </h2>
           </div>
-          <HistoryList entries={earlier} emptyText="No sessions have notes for this question yet." linkToSession />
+          <HistoryList entries={earlier} emptyText={openSession ? terms.noEarlier : terms.noneYet} linkToSession />
         </section>
       </main>
     </div>

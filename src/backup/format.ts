@@ -27,10 +27,18 @@ export function backupFileName(exportedAt: string): string {
 
 export type ValidationResult = { ok: true; backup: BackupFile } | { ok: false; errors: string[] }
 
-type FieldKind = 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'timestamp|null'
+type FieldKind = 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'timestamp|null' | 'projectKind'
 type Shape = Record<string, FieldKind>
 
-const PROJECT: Shape = { id: 'string', name: 'string', description: 'string', createdAt: 'timestamp', updatedAt: 'timestamp' }
+const PROJECT: Shape = {
+  id: 'string',
+  name: 'string',
+  description: 'string',
+  kind: 'projectKind',
+  notesLabel: 'string',
+  createdAt: 'timestamp',
+  updatedAt: 'timestamp',
+}
 const QUESTION: Shape = {
   id: 'string',
   projectId: 'string',
@@ -78,6 +86,8 @@ function fieldOk(value: unknown, kind: FieldKind): boolean {
       return typeof value === 'string' && !Number.isNaN(Date.parse(value))
     case 'timestamp|null':
       return value === null || fieldOk(value, 'timestamp')
+    case 'projectKind':
+      return value === 'questions' || value === 'people'
   }
 }
 
@@ -107,6 +117,14 @@ function checkRecords<T>(label: string, value: unknown, shape: Shape, errors: st
 
 const MAX_ERRORS = 20
 
+/** Fields added after the first backups were written get their defaults. */
+function withProjectDefaults(value: unknown): unknown {
+  if (!Array.isArray(value)) return value
+  return value.map((record) =>
+    typeof record === 'object' && record !== null ? { kind: 'questions', notesLabel: '', ...record } : record,
+  )
+}
+
 export function validateBackup(input: unknown): ValidationResult {
   if (typeof input !== 'object' || input === null) {
     return { ok: false, errors: ['The file is not a Weekly Notes backup.'] }
@@ -126,7 +144,7 @@ export function validateBackup(input: unknown): ValidationResult {
 
   const errors: string[] = []
   const raw = file.data as Record<string, unknown>
-  const projects = checkRecords<Project>('projects', raw.projects, PROJECT, errors)
+  const projects = checkRecords<Project>('projects', withProjectDefaults(raw.projects), PROJECT, errors)
   const questions = checkRecords<Question>('questions', raw.questions, QUESTION, errors)
   const sessions = checkRecords<Session>('sessions', raw.sessions, SESSION, errors)
   const answers = checkRecords<Answer>('answers', raw.answers, ANSWER, errors)

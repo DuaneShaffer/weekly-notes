@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import type { SessionSummary } from '../db/repo'
 import { formatDate } from '../lib/dates'
 import { Check, ChevronRight } from '../components/Icons'
+import { termsFor } from '../lib/terms'
 
 export function SessionRow({ summary, showProject }: { summary: SessionSummary; showProject?: boolean }) {
   const { session, project, answered, total } = summary
@@ -12,7 +13,7 @@ export function SessionRow({ summary, showProject }: { summary: SessionSummary; 
     : session.title
       ? formatDate(session.date, { weekday: true })
       : ''
-  const progress = `${answered} of ${total} answered${session.finishedAt ? ', finished' : ''}`
+  const progress = `${termsFor(project).progress(answered, total)}${session.finishedAt ? ', finished' : ''}`
 
   return (
     <Link className="row" to={`/sessions/${session.id}`}>

@@ -11,6 +11,7 @@ import { savesSettled } from '../hooks/useAutosave'
 import { deleteSession, getProject, getSession, getSessionAnswers, listQuestions, updateSession } from '../db/repo'
 import { formatDate, formatTimestamp } from '../lib/dates'
 import { groupBySection } from '../lib/sections'
+import { termsFor } from '../lib/terms'
 
 async function loadSession(sessionId: string) {
   await savesSettled()
@@ -43,6 +44,7 @@ export function SessionPage() {
   const { session, project, questions, answers, answered } = data
   const answeredCount = questions.filter((q) => answered.has(q.id)).length
   const nextQuestion = questions.find((q) => !answered.has(q.id)) ?? questions[0]
+  const terms = termsFor(project)
   const percent = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0
 
   function openEdit() {
@@ -95,7 +97,7 @@ export function SessionPage() {
         <div>
           <div className="progress-line">
             <span>
-              {answeredCount} of {questions.length} answered
+              {terms.progress(answeredCount, questions.length)}
             </span>
             <span className="progress-bar" role="presentation">
               <span style={{ width: `${percent}%` }} />
@@ -108,17 +110,17 @@ export function SessionPage() {
               to={`/sessions/${session.id}/q/${nextQuestion.id}`}
             >
               {answeredCount === 0
-                ? 'Start with question 1'
+                ? `Start with ${project.kind === 'people' ? nextQuestion.text : 'question 1'}`
                 : answeredCount < questions.length
-                  ? `Continue with question ${questions.indexOf(nextQuestion) + 1}`
-                  : 'Review answers'}
+                  ? `Continue with ${project.kind === 'people' ? nextQuestion.text : `question ${questions.indexOf(nextQuestion) + 1}`}`
+                  : 'Review notes'}
             </Link>
           )}
         </div>
 
         <section>
           <div className="section-heading">
-            <h2>Questions</h2>
+            <h2>{terms.Items}</h2>
           </div>
           <ul className="list">
             {groupBySection(questions).map((group) => (
@@ -137,7 +139,7 @@ export function SessionPage() {
                           </span>
                           <span className={`status-mark ${notes ? 'done' : ''}`}>
                             {notes ? <Check /> : null}
-                            <span className="visually-hidden">{notes ? 'Answered' : 'Not answered'}</span>
+                            <span className="visually-hidden">{notes ? 'Has notes' : 'No notes yet'}</span>
                           </span>
                           <span className="row-chevron">
                             <ChevronRight />
@@ -156,7 +158,7 @@ export function SessionPage() {
           key={session.id}
           label="General session notes"
           initialValue={session.notes}
-          placeholder="Anything that doesn’t belong to one question"
+          placeholder={`Anything that doesn’t belong to one ${terms.item}`}
           save={(notes) => updateSession(session.id, { notes })}
         />
 
@@ -200,7 +202,7 @@ export function SessionPage() {
       <ConfirmSheet
         open={deleteOpen}
         title="Delete this session?"
-        message={<p>This deletes {answeredCount} answers recorded in this session. It can’t be undone.</p>}
+        message={<p>This deletes the notes for {terms.count(answeredCount)} recorded in this session. It can’t be undone.</p>}
         confirmLabel="Delete session"
         danger
         onConfirm={remove}

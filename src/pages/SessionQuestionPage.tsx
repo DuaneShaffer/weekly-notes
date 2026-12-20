@@ -16,6 +16,7 @@ import {
   saveAnswer,
 } from '../db/repo'
 import type { Question } from '../db/types'
+import { termsFor } from '../lib/terms'
 
 async function loadContext(sessionId: string) {
   await savesSettled()
@@ -50,7 +51,8 @@ export function SessionQuestionPage() {
   if (current.data === null) return <NotFound what="Question" />
   if (!context.data) return <Loading />
 
-  const { session, questions, answered } = context.data
+  const { session, project, questions, answered } = context.data
+  const terms = termsFor(project)
   const loaded = current.data?.question.id === questionId ? current.data : undefined
   const question = questions.find((q) => q.id === questionId) ?? loaded?.question
   if (!question) return <Loading />
@@ -72,18 +74,18 @@ export function SessionQuestionPage() {
               {index + 1} of {questions.length}
             </span>
           ) : (
-            'Archived question'
+            `Removed ${terms.item}`
           )
         }
       />
       <main className="content stack">
-        <nav className="progress-dots" aria-label="Questions">
+        <nav className="progress-dots" aria-label={terms.Items}>
           {questions.map((q, i) => (
             <button
               key={q.id}
               type="button"
               className={`progress-dot ${answered.has(q.id) ? 'done' : ''} ${q.id === question.id ? 'current' : ''}`}
-              aria-label={`Question ${i + 1}${answered.has(q.id) ? ', answered' : ''}`}
+              aria-label={`${project.kind === 'people' ? q.text : `Question ${i + 1}`}${answered.has(q.id) ? ', has notes' : ''}`}
               aria-current={q.id === question.id ? 'step' : undefined}
               onClick={() => go(q)}
             />
@@ -99,21 +101,21 @@ export function SessionQuestionPage() {
           <>
             <NotesEditor
               key={`${session.id}:${question.id}`}
-              label="This session’s notes"
+              label={terms.notesLabel}
               initialValue={loaded.answer?.notes ?? ''}
-              placeholder="What did the group say?"
+              placeholder={terms.notesPlaceholder}
               save={(notes) => saveAnswer(session.id, question.id, notes)}
             />
 
             <section>
               <div className="section-heading">
                 <h2>
-                  Earlier answers <span className="count">{loaded.history.length || ''}</span>
+                  {terms.earlier} <span className="count">{loaded.history.length || ''}</span>
                 </h2>
               </div>
               <HistoryList
                 entries={loaded.history}
-                emptyText="No earlier sessions have notes for this question."
+                emptyText={terms.noEarlier}
                 linkToSession
               />
             </section>
@@ -121,7 +123,7 @@ export function SessionQuestionPage() {
         )}
       </main>
 
-      <nav className="bottom-bar" aria-label="Question navigation">
+      <nav className="bottom-bar" aria-label={`${terms.Item} navigation`}>
         <div className="bottom-bar-inner">
           <button type="button" className="button" disabled={!previous} onClick={() => previous && go(previous)}>
             Previous

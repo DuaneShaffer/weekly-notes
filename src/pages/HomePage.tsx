@@ -8,6 +8,7 @@ import { listProjects, listQuestions, listRecentSessions, listSessions } from '.
 import { getLastExportAt } from '../backup/backup'
 import { daysSince, formatDate } from '../lib/dates'
 import { isIos, isStandalone } from '../lib/platform'
+import { termsFor } from '../lib/terms'
 import { SessionRow } from './SessionRow'
 
 const BACKUP_NUDGE_DAYS = 14
@@ -25,10 +26,6 @@ async function loadHome() {
   const lastExportAt = await getLastExportAt()
   const hasAnswers = recent.some((s) => s.answered > 0)
   return { rows, recent, lastExportAt, hasAnswers }
-}
-
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 export function HomePage() {
@@ -93,8 +90,8 @@ export function HomePage() {
             <div className="empty">
               <h2>Start your first project</h2>
               <p>
-                Make one project for each recurring discussion. Import its questions from a PDF, then take notes each
-                week.
+                Make one project for each recurring discussion. Import its questions from a PDF, or list the people
+                you pray for, then take notes each week.
               </p>
               <Link className="button primary block" to="/projects/new">
                 Create project
@@ -113,7 +110,7 @@ export function HomePage() {
                       <span className="row-main">
                         <span className="row-title">{project.name}</span>
                         <span className="row-meta">
-                          {plural(questionCount, 'question')}
+                          {termsFor(project).count(questionCount)}
                           {lastSession ? `, last met ${formatDate(lastSession.date)}` : ''}
                         </span>
                       </span>

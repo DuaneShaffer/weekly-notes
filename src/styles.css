@@ -870,7 +870,7 @@ a {
 .edit-item .textarea {
   font-family: var(--serif);
   font-size: 17px;
-  min-height: 72px;
+  min-height: 48px;
 }
 
 .edit-item .input {
@@ -1074,4 +1074,53 @@ details > summary {
 
 .list .list {
   border-radius: 0;
+}
+
+.page-picker {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  position: relative;
+  cursor: pointer;
+}
+
+.chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.chip span {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip input:checked + span {
+  background: var(--pen);
+  border-color: var(--pen);
+  color: var(--sheet);
+  font-weight: 600;
+}
+
+.chip input:focus-visible + span {
+  outline: 3px solid var(--pen);
+  outline-offset: 2px;
 }

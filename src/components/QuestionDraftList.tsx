@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { ArrowDown, ArrowUp, Merge, Trash } from './Icons'
 import { useAutoGrow } from '../hooks/useAutoGrow'
+import type { Terms } from '../lib/terms'
 
 export interface DraftItem {
   key: string
@@ -16,17 +17,29 @@ interface DraftListProps {
   onChange: (items: DraftItem[]) => void
   /** Import review shows include toggles and merge; the editor shows reordering. */
   mode: 'edit' | 'review'
+  terms: Terms
 }
 
-function DraftText({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function DraftText({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string
+  onChange: (v: string) => void
+  label: string
+  placeholder: string
+}) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useAutoGrow(ref, value)
   return (
     <textarea
       ref={ref}
       className="textarea"
-      rows={2}
+      rows={1}
       value={value}
+      placeholder={placeholder}
       aria-label={label}
       onChange={(e) => onChange(e.target.value)}
       style={{ overflow: 'hidden', resize: 'none' }}
@@ -34,7 +47,8 @@ function DraftText({ value, onChange, label }: { value: string; onChange: (v: st
   )
 }
 
-export function QuestionDraftList({ items, onChange, mode }: DraftListProps) {
+export function QuestionDraftList({ items, onChange, mode, terms }: DraftListProps) {
+  const people = terms.item === 'person'
   const update = (index: number, patch: Partial<DraftItem>) =>
     onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   const move = (index: number, delta: number) => {
@@ -60,13 +74,18 @@ export function QuestionDraftList({ items, onChange, mode }: DraftListProps) {
         return (
           <li key={item.key} className={`edit-item ${item.include ? '' : 'excluded'}`}>
             <span className="q-number">{number ?? '–'}</span>
-            <DraftText value={item.text} onChange={(text) => update(index, { text })} label={`Question ${index + 1}`} />
+            <DraftText
+              value={item.text}
+              onChange={(text) => update(index, { text })}
+              label={`${terms.Item} ${index + 1}`}
+              placeholder={people ? 'Name' : 'Question'}
+            />
             <input
               className="input"
               style={{ gridColumn: 2 }}
               value={item.section}
-              placeholder="Section (optional)"
-              aria-label={`Section for question ${index + 1}`}
+              placeholder={people ? 'Group (optional)' : 'Section (optional)'}
+              aria-label={`${people ? 'Group' : 'Section'} for ${terms.item} ${index + 1}`}
               onChange={(e) => update(index, { section: e.target.value })}
             />
             <div className="edit-tools">
@@ -103,7 +122,7 @@ export function QuestionDraftList({ items, onChange, mode }: DraftListProps) {
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label="Join with the question above"
+                  aria-label={`Join with the ${terms.item} above`}
                   disabled={index === 0}
                   onClick={() => mergeUp(index)}
                 >

@@ -6,7 +6,8 @@ import { Loading, NotFound } from '../components/States'
 import { useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { createProject, deleteProject, getProject, listQuestions, listSessions, updateProject } from '../db/repo'
-import type { Project } from '../db/types'
+import type { Project, ProjectKind } from '../db/types'
+import { defaultNotesLabel, termsFor } from '../lib/terms'
 import { requestPersistentStorage } from '../lib/platform'
 
 export function NewProjectPage() {
@@ -26,6 +27,8 @@ function ProjectForm({ project }: { project?: Project }) {
   const toast = useToast()
   const [name, setName] = useState(project?.name ?? '')
   const [description, setDescription] = useState(project?.description ?? '')
+  const [kind, setKind] = useState<ProjectKind>(project?.kind ?? 'questions')
+  const [notesLabel, setNotesLabel] = useState(project?.notesLabel ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -44,11 +47,11 @@ function ProjectForm({ project }: { project?: Project }) {
     setError('')
     try {
       if (project) {
-        await updateProject(project.id, { name: name.trim(), description: description.trim() })
+        await updateProject(project.id, { name: name.trim(), description: description.trim(), notesLabel: notesLabel.trim() })
         toast('Project saved')
         navigate(backTo, { replace: true })
       } else {
-        const created = await createProject({ name, description })
+        const created = await createProject({ name, description, kind, notesLabel })
         void requestPersistentStorage()
         navigate(`/projects/${created.id}`, { replace: true })
       }
@@ -86,6 +89,38 @@ function ProjectForm({ project }: { project?: Project }) {
               maxLength={120}
             />
           </label>
+          {!project && (
+            <fieldset className="field" style={{ border: 0, padding: 0, margin: '16px 0 0' }}>
+              <legend className="field-label">What will you take notes on?</legend>
+              <div className="list">
+                <label className="radio-row">
+                  <input type="radio" name="kind" checked={kind === 'questions'} onChange={() => setKind('questions')} />
+                  <span>
+                    Discussion questions
+                    <span className="row-meta">The same questions each session, often from a PDF</span>
+                  </span>
+                </label>
+                <label className="radio-row" style={{ borderTop: '1px solid var(--rule)' }}>
+                  <input type="radio" name="kind" checked={kind === 'people'} onChange={() => setKind('people')} />
+                  <span>
+                    People
+                    <span className="row-meta">Notes for each person every session, like prayers and praises</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          )}
+          <label className="field">
+            <span className="field-label">Heading for notes</span>
+            <input
+              className="input"
+              value={notesLabel}
+              onChange={(e) => setNotesLabel(e.target.value)}
+              placeholder={defaultNotesLabel(kind)}
+              maxLength={60}
+            />
+            <span className="field-hint">Shown above each {project ? termsFor(project).item : kind === 'people' ? 'person' : 'question'}’s notes. Leave blank for “{defaultNotesLabel(kind)}”.</span>
+          </label>
           <label className="field">
             <span className="field-label">Description</span>
             <textarea
@@ -111,7 +146,7 @@ function ProjectForm({ project }: { project?: Project }) {
         {project && (
           <section className="panel">
             <h2>Delete project</h2>
-            <p>Deletes the project with all its questions, sessions and notes.</p>
+            <p>Deletes the project with all its {termsFor(project).items}, sessions and notes.</p>
             <button type="button" className="button danger block" onClick={() => setConfirmDelete(true)}>
               Delete project
             </button>
@@ -124,7 +159,7 @@ function ProjectForm({ project }: { project?: Project }) {
         title={`Delete ${project?.name ?? 'project'}?`}
         message={
           <p>
-            This deletes {counts?.questions ?? 0} questions and {counts?.sessions ?? 0} sessions with all their notes. It
+            This deletes {project ? termsFor(project).count(counts?.questions ?? 0) : ''} and {counts?.sessions ?? 0} sessions with all their notes. It
             can’t be undone. Export a backup from Settings first if you might need them.
           </p>
         }

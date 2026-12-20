@@ -21,13 +21,20 @@ export async function getProject(id: string): Promise<Project | undefined> {
   return (await getDB()).get('projects', id)
 }
 
-export function createProject(input: { name: string; description?: string }): Promise<Project> {
+export function createProject(input: {
+  name: string
+  description?: string
+  kind?: Project['kind']
+  notesLabel?: string
+}): Promise<Project> {
   return mutate(async () => {
     const now = nowIso()
     const project: Project = {
       id: newId(),
       name: input.name.trim(),
       description: input.description?.trim() ?? '',
+      kind: input.kind ?? 'questions',
+      notesLabel: input.notesLabel?.trim() ?? '',
       createdAt: now,
       updatedAt: now,
     }
@@ -36,7 +43,10 @@ export function createProject(input: { name: string; description?: string }): Pr
   })
 }
 
-export function updateProject(id: string, patch: Partial<Pick<Project, 'name' | 'description'>>): Promise<void> {
+export function updateProject(
+  id: string,
+  patch: Partial<Pick<Project, 'name' | 'description' | 'notesLabel'>>,
+): Promise<void> {
   return mutate(async () => {
     const tx = (await getDB()).transaction('projects', 'readwrite')
     const project = await tx.store.get(id)

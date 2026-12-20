@@ -8,6 +8,7 @@ import { useQuery } from '../hooks/useQuery'
 import { createSession, getProject, listQuestions, listSessions, summarizeSessions } from '../db/repo'
 import { todayLocal } from '../lib/dates'
 import { groupBySection } from '../lib/sections'
+import { termsFor } from '../lib/terms'
 import { SessionRow } from './SessionRow'
 
 async function loadProject(projectId: string) {
@@ -32,6 +33,8 @@ export function ProjectPage() {
 
   const { project, questions, sessions } = data
   const today = sessions.find((s) => s.session.date === todayLocal())
+  const terms = termsFor(project)
+  const people = project.kind === 'people'
 
   async function start(event: FormEvent) {
     event.preventDefault()
@@ -64,16 +67,26 @@ export function ProjectPage() {
         </header>
 
         {questions.length === 0 ? (
-          <div className="empty">
-            <h2>Add this project’s questions</h2>
-            <p>Import them from a PDF and check the results, or type them in yourself.</p>
-            <Link className="button primary block" to={`/projects/${project.id}/import`}>
-              Import from PDF
-            </Link>
-            <Link className="button block" to={`/projects/${project.id}/questions`}>
-              Write questions
-            </Link>
-          </div>
+          people ? (
+            <div className="empty">
+              <h2>Add the people in your group</h2>
+              <p>Each session you’ll step through them one by one, with their earlier entries underneath.</p>
+              <Link className="button primary block" to={`/projects/${project.id}/questions`}>
+                Add people
+              </Link>
+            </div>
+          ) : (
+            <div className="empty">
+              <h2>Add this project’s questions</h2>
+              <p>Import them from a PDF and check the results, or type them in yourself.</p>
+              <Link className="button primary block" to={`/projects/${project.id}/import`}>
+                Import from PDF
+              </Link>
+              <Link className="button block" to={`/projects/${project.id}/questions`}>
+                Write questions
+              </Link>
+            </div>
+          )
         ) : today ? (
           <div className="button-row">
             <Link className="button primary" to={`/sessions/${today.session.id}`}>
@@ -110,10 +123,10 @@ export function ProjectPage() {
           <section>
             <div className="section-heading">
               <h2>
-                Questions <span className="count">{questions.length}</span>
+                {terms.Items} <span className="count">{questions.length}</span>
               </h2>
               <span style={{ display: 'flex', gap: 18 }}>
-                <Link to={`/projects/${project.id}/import`}>Import</Link>
+                {!people && <Link to={`/projects/${project.id}/import`}>Import</Link>}
                 <Link to={`/projects/${project.id}/questions`}>Edit</Link>
               </span>
             </div>
@@ -145,7 +158,7 @@ export function ProjectPage() {
         <form onSubmit={start}>
           <h2>Start new session</h2>
           <p>
-            {questions.length} questions from {project.name}.
+            {terms.count(questions.length)} in {project.name}.
           </p>
           <label className="field">
             <span className="field-label">Date</span>
