@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.log
+.DS_Store
+.claude/
+
+# Personal data must never be committed: source PDFs and app backups.
+*.pdf
+weekly-notes-backup-*.json
