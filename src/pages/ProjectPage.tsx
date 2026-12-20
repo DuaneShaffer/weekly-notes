@@ -14,8 +14,13 @@ import { SessionRow } from './SessionRow'
 async function loadProject(projectId: string) {
   const project = await getProject(projectId)
   if (!project) return null
-  const [questions, sessions] = await Promise.all([listQuestions(projectId), listSessions(projectId)])
-  return { project, questions, sessions: await summarizeSessions(sessions) }
+  const [all, sessions] = await Promise.all([listQuestions(projectId, { includeArchived: true }), listSessions(projectId)])
+  return {
+    project,
+    questions: all.filter((q) => !q.archived),
+    removed: all.filter((q) => q.archived),
+    sessions: await summarizeSessions(sessions),
+  }
 }
 
 export function ProjectPage() {
@@ -31,7 +36,7 @@ export function ProjectPage() {
   if (data === undefined) return <Loading />
   if (data === null) return <NotFound what="Project" />
 
-  const { project, questions, sessions } = data
+  const { project, questions, removed, sessions } = data
   const today = sessions.find((s) => s.session.date === todayLocal())
   const terms = termsFor(project)
   const people = project.kind === 'people'
@@ -151,6 +156,25 @@ export function ProjectPage() {
               ))}
             </ul>
           </section>
+        )}
+        {removed.length > 0 && (
+          <details>
+            <summary>
+              Removed {terms.items} with earlier notes ({removed.length})
+            </summary>
+            <ul className="list">
+              {removed.map((q) => (
+                <li key={q.id}>
+                  <Link className="row" to={`/questions/${q.id}`}>
+                    <span className="row-main clamp-2">{q.text}</span>
+                    <span className="row-chevron">
+                      <ChevronRight />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </main>
 

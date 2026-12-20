@@ -1,5 +1,6 @@
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { flushAllAutosaves } from '../hooks/useAutosave'
+import { hasUnsavedEdits } from '../hooks/useUnsavedGuard'
 
 const HOURLY = 60 * 60 * 1000
 
@@ -21,6 +22,9 @@ export function UpdateBanner() {
         type="button"
         className="button primary"
         onClick={async () => {
+          if (hasUnsavedEdits() && !window.confirm('Updating reloads the app and discards the changes on this screen. Update anyway?')) {
+            return
+          }
           await flushAllAutosaves()
           await updateServiceWorker(true)
         }}

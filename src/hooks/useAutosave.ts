@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
+export const SAVE_FAILED_EVENT = 'weekly-notes:save-failed'
+
 const activeFlushes = new Set<() => Promise<void>>()
 const inFlight = new Set<Promise<void>>()
 
@@ -47,6 +49,7 @@ export function useAutosave(value: string, save: (value: string) => Promise<void
         () => {
           saved.current = '\u0000unsaved'
           if (mounted.current) setState('error')
+          else window.dispatchEvent(new Event(SAVE_FAILED_EVENT))
         },
       )
     const pending = chain.current
@@ -56,7 +59,11 @@ export function useAutosave(value: string, save: (value: string) => Promise<void
   }, [])
 
   useEffect(() => {
-    if (value === saved.current) return
+    if (value === saved.current) {
+      clearTimeout(timer.current)
+      setState((s) => (s === 'pending' ? 'saved' : s))
+      return
+    }
     setState('pending')
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, delay)

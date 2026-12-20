@@ -13,7 +13,7 @@ export interface ParseResult {
   strategy: ParseStrategy
 }
 
-const NUMBERED = /^(?:(?:q(?:uestion)?|#)\s*)?(\d{1,3})\s*[.):\]](?!\d)\s*(.*)$/i
+const NUMBERED = /^(?:(?:q(?:uestion)?|#)\s*)?\(?(\d{1,3})\s*(?:[.):\]]|\s[-–—])(?!\d)\s*(.*)$/i
 const NUMBERED_WORD = /^q(?:uestion)?\s*(\d{1,3})\s+(\S.*)$/i
 const LETTERED = /^\(?[a-h][.)]\s+\S/
 /** Common bullet marks, or a lone non-ASCII glyph before a capitalised word (icon fonts often map bullets to letters like "Ė"). */
@@ -39,7 +39,12 @@ function repairLigatures(text: string): string {
 }
 
 function normalize(text: string): string {
-  return repairLigatures(text.replace(/\s+/g, ' ').trim())
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** A lone "f" before a lowercase word only appears when ligatures were extracted with a space. */
+function hasBrokenLigatures(lines: TextLine[]): boolean {
+  return lines.some((l) => /(?:^|\s)f (?=[ilr]\p{Ll})/u.test(l.text))
 }
 
 function numberedStart(text: string): { number: number; rest: string } | null {
@@ -196,7 +201,11 @@ function paragraphs(lines: Line[], bodySize: number): Paragraph[] {
   return out
 }
 
-const SENTENCE_SPLIT = /(?<=[.?!]["”')]?)\s+(?=["“(]?\p{Lu})/u
+const SENTENCE_END = /([.?!]["”')]?)\s+(?=["“(]?\p{Lu})/gu
+
+function splitSentences(text: string): string[] {
+  return text.replace(SENTENCE_END, '$1\u0000').split('\u0000')
+}
 const LONG_PARAGRAPH = 400
 
 function parseByQuestionMarks(paras: Paragraph[]): ParsedQuestion[] {
@@ -208,7 +217,7 @@ function parseByQuestionMarks(paras: Paragraph[]): ParsedQuestion[] {
     } else if (hasQuestion && para.text.length <= LONG_PARAGRAPH) {
       questions.push({ text: para.text, section: para.section, page: para.page })
     } else if (hasQuestion) {
-      for (const sentence of para.text.split(SENTENCE_SPLIT)) {
+      for (const sentence of splitSentences(para.text)) {
         if (/\?["”')]?$/.test(sentence)) questions.push({ text: sentence, section: para.section, page: para.page })
       }
     }
@@ -225,7 +234,7 @@ function tidy(questions: ParsedQuestion[]): ParsedQuestion[] {
       .map(normalize)
       .filter(Boolean)
       .join('\n')
-    const key = text.toLowerCase()
+    const key = `${q.section}\u0000${text.toLowerCase()}`
     if (!text || seen.has(key)) continue
     seen.add(key)
     out.push({ ...q, text })
@@ -246,7 +255,10 @@ function countNumberedRun(lines: Line[]): number {
 }
 
 export function parseQuestions(input: TextLine[]): ParseResult {
-  const cleaned = input.map((l) => ({ ...l, clean: normalize(l.text) })).filter((l) => l.clean)
+  const repair = hasBrokenLigatures(input)
+  const cleaned = input
+    .map((l) => ({ ...l, clean: repair ? repairLigatures(normalize(l.text)) : normalize(l.text) }))
+    .filter((l) => l.clean)
   const lines = joinBareNumbers(dropPageFurniture(cleaned))
   const bodySize = median(lines.map((l) => l.fontSize))
 

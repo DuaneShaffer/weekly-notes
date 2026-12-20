@@ -134,3 +134,30 @@ describe('project kinds in backups', () => {
     expect(validateBackup(makeBackup(bad as unknown as typeof data, 'x')).ok).toBe(false)
   })
 })
+
+describe('review fixes', () => {
+  it('rejects timestamps that would not sort correctly as text', async () => {
+    await seed('Alpha', 'notes')
+    const data = await readAllData()
+    data.projects[0].updatedAt = '2026-12-20T10:00:00+05:00'
+    expect(validateBackup(makeBackup(data, 'x')).ok).toBe(false)
+  })
+
+  it('appends merged questions after the project’s current ones', async () => {
+    const { project } = await seed('Alpha', 'notes')
+    const data = await readAllData()
+    const extra = { ...data.questions[0], id: 'from-other-device', text: 'New on the other device', order: 0 }
+    await mergeData({ ...data, questions: [...data.questions, extra] })
+    expect((await repo.listQuestions(project.id)).map((q) => q.text)).toEqual(['Alpha question', 'New on the other device'])
+  })
+
+  it('does not offer to undo an older restore after restoring into an empty device', async () => {
+    await seed('Alpha', 'notes')
+    const backup = await readAllData()
+    await replaceAllData(backup)
+    expect(await getSnapshot()).toBeDefined()
+    await repo.deleteProject(backup.projects[0].id)
+    await replaceAllData(backup)
+    expect(await getSnapshot()).toBeUndefined()
+  })
+})

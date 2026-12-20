@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { SAVE_FAILED_EVENT } from '../hooks/useAutosave'
 
 const ToastContext = createContext<(message: string) => void>(() => {})
 
@@ -11,6 +12,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setMessage({ text, id: Date.now() })
     timer.current = setTimeout(() => setMessage(null), 2600)
   }, [])
+
+  useEffect(() => {
+    const onFailed = () => show('A note could not be saved. Check that your device has free storage.')
+    window.addEventListener(SAVE_FAILED_EVENT, onFailed)
+    return () => window.removeEventListener(SAVE_FAILED_EVENT, onFailed)
+  }, [show])
 
   return (
     <ToastContext.Provider value={show}>

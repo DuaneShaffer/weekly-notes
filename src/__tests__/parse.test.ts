@@ -202,3 +202,29 @@ Area one
     expect(parseQuestions(lines).questions[0].section).toBe('Weekly PD Group Check-In')
   })
 })
+
+describe('review fixes', () => {
+  it('recognises (1) and "1 -" numbering', () => {
+    expect(texts('(1) What happened?\n(2) Why?')).toEqual(['What happened?', 'Why?'])
+    expect(texts('1 - What happened?\n2 - Why?')).toEqual(['What happened?', 'Why?'])
+  })
+
+  it('keeps the same question when it appears under different sections', () => {
+    expect(
+      parseQuestions(linesFromPlainText('Week One\n\n1. Any prayer requests?\n\nWeek Two\n\n2. Any prayer requests?')).questions.map(
+        (q) => q.section,
+      ),
+    ).toEqual(['Week One', 'Week Two'])
+  })
+
+  it('leaves ordinary words ending in f alone when the text has no broken ligatures', () => {
+    expect(texts('1. Did relief in the kickoff rules help Jeff right away?\n2. Next?')[0]).toBe(
+      'Did relief in the kickoff rules help Jeff right away?',
+    )
+  })
+
+  it('splits long paragraphs into question sentences', () => {
+    const long = `${'Background sentence that sets the scene. '.repeat(10)}What do you think? Another statement here.`
+    expect(texts(long)).toEqual(['What do you think?'])
+  })
+})

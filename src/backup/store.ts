@@ -29,7 +29,10 @@ export function isEmpty(data: AppData): boolean {
 }
 
 async function writeSnapshot(reason: RestoreSnapshot['reason'], data: AppData): Promise<void> {
-  if (isEmpty(data)) return
+  if (isEmpty(data)) {
+    await (await getDB()).delete('meta', SNAPSHOT_KEY)
+    return
+  }
   const snapshot: RestoreSnapshot = { takenAt: nowIso(), reason, data }
   await (await getDB()).put('meta', { key: SNAPSHOT_KEY, value: snapshot })
 }
@@ -89,7 +92,24 @@ export async function mergeData(incoming: AppData): Promise<MergeResult> {
   }
 
   await mergeInto(tx.objectStore('projects'), incoming.projects)
-  await mergeInto(tx.objectStore('questions'), incoming.questions)
+
+  const questions = tx.objectStore('questions')
+  const nextOrder = new Map<string, number>()
+  const incomingQuestions = []
+  for (const question of [...incoming.questions].sort((a, b) => a.order - b.order)) {
+    if (await questions.get(question.id)) {
+      incomingQuestions.push(question)
+      continue
+    }
+    if (!nextOrder.has(question.projectId)) {
+      const local = await questions.index('projectId').getAll(question.projectId)
+      nextOrder.set(question.projectId, local.length ? Math.max(...local.map((q) => q.order)) + 1 : 0)
+    }
+    const order = nextOrder.get(question.projectId)!
+    nextOrder.set(question.projectId, order + 1)
+    incomingQuestions.push({ ...question, order })
+  }
+  await mergeInto(questions, incomingQuestions)
   await mergeInto(tx.objectStore('sessions'), incoming.sessions)
 
   const answers = tx.objectStore('answers')

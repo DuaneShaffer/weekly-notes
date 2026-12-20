@@ -53,7 +53,7 @@ export function SessionQuestionPage() {
 
   const { session, project, questions, answered } = context.data
   const terms = termsFor(project)
-  const loaded = current.data?.question.id === questionId ? current.data : undefined
+  const loaded = current.data && current.data.question.id === questionId ? current.data : undefined
   const question = questions.find((q) => q.id === questionId) ?? loaded?.question
   if (!question) return <Loading />
   const index = questions.findIndex((q) => q.id === question.id)
@@ -100,11 +100,11 @@ export function SessionQuestionPage() {
         {loaded && (
           <>
             <NotesEditor
-              key={`${session.id}:${question.id}`}
+              key={`${sessionId}:${questionId}`}
               label={terms.notesLabel}
               initialValue={loaded.answer?.notes ?? ''}
               placeholder={terms.notesPlaceholder}
-              save={(notes) => saveAnswer(session.id, question.id, notes)}
+              save={(notes) => saveAnswer(sessionId, questionId, notes)}
             />
 
             <section>

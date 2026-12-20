@@ -17,14 +17,16 @@ async function loadSession(sessionId: string) {
   await savesSettled()
   const session = await getSession(sessionId)
   if (!session) return null
-  const [project, questions, answers] = await Promise.all([
+  const [project, all, answers] = await Promise.all([
     getProject(session.projectId),
-    listQuestions(session.projectId),
+    listQuestions(session.projectId, { includeArchived: true }),
     getSessionAnswers(sessionId),
   ])
   if (!project) return null
   const answered = new Set([...answers.values()].filter((a) => a.notes.trim()).map((a) => a.questionId))
-  return { session, project, questions, answers, answered }
+  const questions = all.filter((q) => !q.archived)
+  const removed = all.filter((q) => q.archived && answered.has(q.id))
+  return { session, project, questions, removed, answers, answered }
 }
 
 export function SessionPage() {
@@ -41,7 +43,7 @@ export function SessionPage() {
   if (data === undefined) return <Loading />
   if (data === null) return <NotFound what="Session" />
 
-  const { session, project, questions, answers, answered } = data
+  const { session, project, questions, removed, answers, answered } = data
   const answeredCount = questions.filter((q) => answered.has(q.id)).length
   const nextQuestion = questions.find((q) => !answered.has(q.id)) ?? questions[0]
   const terms = termsFor(project)
@@ -153,6 +155,31 @@ export function SessionPage() {
             ))}
           </ul>
         </section>
+
+        {removed.length > 0 && (
+          <section>
+            <div className="section-heading">
+              <h2>Removed since</h2>
+            </div>
+            <ul className="list">
+              {removed.map((q) => (
+                <li key={q.id}>
+                  <Link className="row" to={`/sessions/${session.id}/q/${q.id}`}>
+                    <span className="row-main">
+                      <span className="clamp-2">{q.text}</span>
+                      <span className="row-meta clamp-2" style={{ color: 'var(--pen)' }}>
+                        {answers.get(q.id)?.notes}
+                      </span>
+                    </span>
+                    <span className="row-chevron">
+                      <ChevronRight />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <NotesEditor
           key={session.id}

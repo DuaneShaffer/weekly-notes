@@ -71,6 +71,8 @@ const ANSWER: Shape = {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+/** Exactly what Date.toISOString() writes, so timestamps compare correctly as strings during a merge. */
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
 function fieldOk(value: unknown, kind: FieldKind): boolean {
   switch (kind) {
@@ -83,7 +85,7 @@ function fieldOk(value: unknown, kind: FieldKind): boolean {
     case 'date':
       return typeof value === 'string' && DATE_RE.test(value)
     case 'timestamp':
-      return typeof value === 'string' && !Number.isNaN(Date.parse(value))
+      return typeof value === 'string' && ISO_TIMESTAMP_RE.test(value) && !Number.isNaN(Date.parse(value))
     case 'timestamp|null':
       return value === null || fieldOk(value, 'timestamp')
     case 'projectKind':

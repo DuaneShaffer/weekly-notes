@@ -7,18 +7,35 @@ export interface QueryState<T> {
   loading: boolean
 }
 
-/** Runs an IndexedDB read and re-runs it whenever the app writes data. */
+interface Loaded<T> {
+  deps: DependencyList
+  data: T | undefined
+  error: unknown
+}
+
+function sameDeps(a: DependencyList, b: DependencyList): boolean {
+  return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
+}
+
+/**
+ * Runs an IndexedDB read and re-runs it whenever the app writes data. Data
+ * loaded for other deps (an earlier route, say) is never returned, so a
+ * screen can't show one record's data under another record's ID.
+ */
 export function useQuery<T>(load: () => Promise<T>, deps: DependencyList): QueryState<T> {
-  const [state, setState] = useState<QueryState<T>>({ data: undefined, error: undefined, loading: true })
+  const [loaded, setLoaded] = useState<Loaded<T> | null>(null)
   const [version, setVersion] = useState(0)
 
   useEffect(() => onDataChange(() => setVersion((v) => v + 1)), [])
 
   useEffect(() => {
     let cancelled = false
+    const forDeps = deps
     load().then(
-      (data) => !cancelled && setState({ data, error: undefined, loading: false }),
-      (error) => !cancelled && setState((s) => ({ data: s.data, error, loading: false })),
+      (data) => !cancelled && setLoaded({ deps: forDeps, data, error: undefined }),
+      (error) =>
+        !cancelled &&
+        setLoaded((prev) => ({ deps: forDeps, data: prev && sameDeps(prev.deps, forDeps) ? prev.data : undefined, error })),
     )
     return () => {
       cancelled = true
@@ -26,5 +43,6 @@ export function useQuery<T>(load: () => Promise<T>, deps: DependencyList): Query
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, version])
 
-  return state
+  const current = loaded && sameDeps(loaded.deps, deps) ? loaded : null
+  return { data: current?.data, error: current?.error, loading: !current }
 }
