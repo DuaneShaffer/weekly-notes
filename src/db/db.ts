@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb'
 import type { Answer, Project, Question, Session } from './types'
 
 export const DB_NAME = 'weekly-notes'
@@ -11,7 +11,12 @@ export interface NotesDB extends DBSchema {
   answers: {
     key: string
     value: Answer
-    indexes: { sessionId: string; questionId: string; projectId: string; sessionQuestion: [string, string] }
+    indexes: {
+      sessionId: string
+      questionId: string
+      projectId: string
+      sessionQuestion: [string, string]
+    }
   }
   meta: { key: string; value: { key: string; value: unknown } }
 }
@@ -31,13 +36,15 @@ export function getDB(): Promise<DB> {
         const answers = db.createObjectStore('answers', { keyPath: 'id' })
         answers.createIndex('sessionId', 'sessionId')
         answers.createIndex('questionId', 'questionId')
-        answers.createIndex('sessionQuestion', ['sessionId', 'questionId'], { unique: true })
+        answers.createIndex('sessionQuestion', ['sessionId', 'questionId'], {
+          unique: true,
+        })
         db.createObjectStore('meta', { keyPath: 'key' })
       }
       if (oldVersion < 2) tx.objectStore('answers').createIndex('projectId', 'projectId')
     },
     blocking() {
-      resetDB()
+      void resetDB()
     },
     terminated() {
       // iOS can close a backgrounded app's connection; the next call reopens it.
@@ -51,26 +58,45 @@ export function getDB(): Promise<DB> {
   return opening
 }
 
-/** Drops the cached connection so the next call opens a fresh one. */
-export function resetDB(): void {
+export function resetDB(): Promise<void> {
   const stale = dbPromise
   dbPromise = null
-  stale?.then((db) => db.close()).catch(() => {})
+  return (
+    stale?.then(
+      (db) => db.close(),
+      () => {},
+    ) ?? Promise.resolve()
+  )
 }
 
-/** Runs `work`, and once more on a fresh connection if the first attempt fails. */
+// WebKit reports a dropped connection as InvalidStateError, or UnknownError ("Connection to Indexed Database server lost").
+function isConnectionLost(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'InvalidStateError' || error.name === 'UnknownError')
+}
+
 export async function withReconnect<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work()
-  } catch {
-    resetDB()
+  } catch (error) {
+    if (!isConnectionLost(error)) throw error
+    await resetDB()
     return work()
   }
 }
 
-export async function closeDB(): Promise<void> {
-  if (!dbPromise) return
-  const db = await dbPromise
-  db.close()
-  dbPromise = null
+/**
+ * Runs `body` in one transaction and resolves once it commits. Awaiting the
+ * body and the commit together means a failed request can't also surface as
+ * an unhandled rejection of the transaction.
+ */
+export function runTx<Names extends ArrayLike<StoreNames<NotesDB>>, Mode extends IDBTransactionMode, T>(
+  stores: Names,
+  mode: Mode,
+  body: (tx: IDBPTransaction<NotesDB, Names, Mode>) => Promise<T>,
+): Promise<T> {
+  return withReconnect(async () => {
+    const tx = (await getDB()).transaction(stores, mode)
+    const [result] = await Promise.all([body(tx), tx.done])
+    return result
+  })
 }

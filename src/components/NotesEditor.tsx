@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useAutosave, type SaveState } from '../hooks/useAutosave'
 import { useAutoGrow } from '../hooks/useAutoGrow'
-import { clearDraft, readDraft, writeDraft } from '../lib/drafts'
+import { readDraft } from '../lib/drafts'
 
 const SAVE_LABELS: Record<SaveState, string> = {
   idle: '',
@@ -13,7 +13,6 @@ const SAVE_LABELS: Record<SaveState, string> = {
 
 interface NotesEditorProps {
   label: string
-  /** Identifies the record being edited, for the on-device draft copy. */
   draftKey: string
   initialValue: string
   placeholder?: string
@@ -26,19 +25,7 @@ export function NotesEditor({ label, draftKey, initialValue, placeholder, save, 
   const id = useId()
   const [value, setValue] = useState(() => readDraft(draftKey) ?? initialValue)
   const ref = useRef<HTMLTextAreaElement>(null)
-
-  const persist = useCallback(
-    async (next: string) => {
-      await save(next)
-      if (readDraft(draftKey) === next) clearDraft(draftKey)
-    },
-    [save, draftKey],
-  )
-  const state = useAutosave(value, persist, initialValue)
-  const unchanged = state === 'saved' || (state === 'idle' && value === initialValue)
-  useEffect(() => {
-    if (unchanged && readDraft(draftKey) === value) clearDraft(draftKey)
-  }, [unchanged, value, draftKey])
+  const state = useAutosave(value, save, { storedValue: initialValue, draftKey })
   useAutoGrow(ref, value)
 
   return (
@@ -56,10 +43,7 @@ export function NotesEditor({ label, draftKey, initialValue, placeholder, save, 
           className="notes-input"
           value={value}
           placeholder={placeholder}
-          onChange={(event) => {
-            writeDraft(draftKey, event.target.value)
-            setValue(event.target.value)
-          }}
+          onChange={(event) => setValue(event.target.value)}
           autoFocus={autoFocus}
           autoCapitalize="sentences"
           spellCheck

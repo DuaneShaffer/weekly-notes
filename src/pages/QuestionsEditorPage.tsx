@@ -4,11 +4,12 @@ import { TopBar } from '../components/TopBar'
 import { QuestionDraftList, draftKey, type DraftItem } from '../components/QuestionDraftList'
 import { LeaveSheet } from '../components/LeaveSheet'
 import { LoadError, Loading, NotFound } from '../components/States'
-import { useToast } from '../components/Toast'
+import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
 import { getProject, listQuestions, saveQuestions } from '../db/repo'
 import type { Project, Question } from '../db/types'
 import { termsFor } from '../lib/terms'
+import { errorText } from '../lib/errors'
 
 function sameDrafts(a: DraftItem[], b: DraftItem[]) {
   return a.length === b.length && a.every((x, i) => x.id === b[i].id && x.text === b[i].text && x.section === b[i].section)
@@ -67,7 +68,7 @@ export function QuestionsEditorPage() {
       navigate(back, { replace: true })
     } catch (e) {
       setSaving(false)
-      toast(`Not saved${e instanceof Error ? `: ${e.message}` : ''}. Your edits are still here; try again.`, 8000)
+      toast(`Not saved: ${errorText(e, 'unknown error')}. Your edits are still here; try again.`, LONG_TOAST_MS)
     }
   }
 

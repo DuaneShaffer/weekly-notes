@@ -1,17 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { closeDB, DB_NAME } from '../db/db'
+import { describe, expect, it } from 'vitest'
 import * as repo from '../db/repo'
-
-async function resetDB() {
-  await closeDB()
-  await new Promise<void>((resolve, reject) => {
-    const req = indexedDB.deleteDatabase(DB_NAME)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
-
-beforeEach(resetDB)
 
 describe('projects and questions', () => {
   it('saves questions in order and keeps IDs stable across edits', async () => {
@@ -101,9 +89,9 @@ describe('sessions and answers', () => {
     expect(history.map((h) => h.answer.notes)).toEqual(['week two notes', 'week one notes'])
     expect(history[1].session.title).toBe('Week 1')
 
-    const beforeWeek2 = await repo.getQuestionHistory(q.id, { before: week2 })
+    const beforeWeek2 = await repo.getQuestionHistory(q.id, { beforeSessionId: week2.id })
     expect(beforeWeek2.map((h) => h.answer.notes)).toEqual(['week one notes'])
-    expect(await repo.getQuestionHistory(q.id, { before: week1 })).toEqual([])
+    expect(await repo.getQuestionHistory(q.id, { beforeSessionId: week1.id })).toEqual([])
   })
 
   it('does not create an answer for empty notes and hides cleared answers from history', async () => {

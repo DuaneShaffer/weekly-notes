@@ -9,6 +9,7 @@ import { countRecords, parseBackupText, type BackupFile } from '../backup/format
 import { getSnapshot, isEmpty, mergeData, readAllData, replaceAllData, undoLastRestore } from '../backup/store'
 import { daysSince, formatTimestamp } from '../lib/dates'
 import { isStandalone, requestPersistentStorage } from '../lib/platform'
+import { errorText } from '../lib/errors'
 
 const REPO_URL = 'https://github.com/DuaneShaffer/weekly-notes'
 
@@ -58,7 +59,7 @@ export function SettingsPage() {
       const outcome = await exportTo(target)
       if (outcome === 'saved') toast('Backup exported')
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : 'The backup could not be exported.')
+      setExportError(errorText(e, 'The backup could not be exported.'))
     }
   }
 
@@ -89,7 +90,7 @@ export function SettingsPage() {
       setPending(null)
       setConfirmReplace(false)
     } catch (e) {
-      setImportErrors([e instanceof Error ? e.message : 'The backup could not be restored. Nothing was changed.'])
+      setImportErrors([errorText(e, 'The backup could not be restored. Nothing was changed.')])
       setPending(null)
       setConfirmReplace(false)
     } finally {

@@ -41,11 +41,10 @@ export function SessionQuestionPage() {
   const context = useQuery(() => loadContext(sessionId), [sessionId])
   const current = useQuery(async () => {
     await savesSettled()
-    const session = await getSession(sessionId)
     const [question, answer, history] = await Promise.all([
       getQuestion(questionId),
       getAnswer(sessionId, questionId),
-      session ? getQuestionHistory(questionId, { before: session }) : [],
+      getQuestionHistory(questionId, { beforeSessionId: sessionId }),
     ])
     return question ? { question, answer, history } : null
   }, [sessionId, questionId])
@@ -58,7 +57,7 @@ export function SessionQuestionPage() {
   if (!context.data) return <Loading />
 
   const { session, project, questions, answered, latest } = context.data
-  const isLatest = !latest || latest.id === session.id
+  const newerSession = latest && latest.id !== session.id ? latest : undefined
   const terms = termsFor(project)
   const loaded = current.data && current.data.question.id === questionId ? current.data : undefined
   const question = questions.find((q) => q.id === questionId) ?? loaded?.question
@@ -91,12 +90,12 @@ export function SessionQuestionPage() {
             {formatDate(session.date, { weekday: true })}
             {session.title ? `, ${session.title}` : ''}
           </p>
-          {!isLatest && latest && (
+          {newerSession && (
             <div className="callout warning" style={{ marginTop: 10 }}>
               <p>
                 This is an earlier session. Notes here are saved to {formatDate(session.date)}.{' '}
-                <Link to={`/sessions/${latest.id}/q/${questionId}`} replace>
-                  Go to {formatDate(latest.date)}
+                <Link to={`/sessions/${newerSession.id}/q/${questionId}`} replace>
+                  Go to {formatDate(newerSession.date)}
                 </Link>
               </p>
             </div>

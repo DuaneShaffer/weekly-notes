@@ -9,6 +9,7 @@ import { createProject, deleteProject, getProject, listQuestions, listSessions, 
 import type { Project, ProjectKind } from '../db/types'
 import { defaultNotesLabel, termsFor } from '../lib/terms'
 import { requestPersistentStorage } from '../lib/platform'
+import { errorText } from '../lib/errors'
 
 export function NewProjectPage() {
   return <ProjectForm />
@@ -56,7 +57,7 @@ function ProjectForm({ project }: { project?: Project }) {
         navigate(`/projects/${created.id}`, { replace: true })
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The project could not be saved.')
+      setError(errorText(e, 'The project could not be saved.'))
       setBusy(false)
     }
   }
@@ -68,8 +69,9 @@ function ProjectForm({ project }: { project?: Project }) {
       await deleteProject(project.id)
       toast(`Deleted ${project.name}`)
       navigate('/', { replace: true })
-    } finally {
+    } catch (e) {
       setBusy(false)
+      setError(errorText(e, 'The project could not be deleted.'))
     }
   }
 

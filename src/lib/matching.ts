@@ -1,7 +1,7 @@
 import type { Question } from '../db/types'
 import type { QuestionDraft } from '../db/repo'
 
-export function matchKey(text: string): string {
+function matchKey(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')

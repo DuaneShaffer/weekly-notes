@@ -1,16 +1,7 @@
 import { openDB } from 'idb'
-import { beforeEach, describe, expect, it } from 'vitest'
-import { closeDB, DB_NAME, getDB, resetDB, withReconnect } from '../db/db'
+import { describe, expect, it } from 'vitest'
+import { DB_NAME, getDB, withReconnect } from '../db/db'
 import * as repo from '../db/repo'
-
-beforeEach(async () => {
-  await closeDB()
-  await new Promise<void>((resolve, reject) => {
-    const req = indexedDB.deleteDatabase(DB_NAME)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-})
 
 describe('database', () => {
   it('upgrades a version 1 database and keeps its answers', async () => {
@@ -39,7 +30,16 @@ describe('database', () => {
     ;(await getDB()).close()
     const found = await withReconnect(() => repo.getProject(project.id))
     expect(found?.name).toBe('P')
-    resetDB()
+  })
+
+  it('does not retry errors other than a lost connection', async () => {
+    let calls = 0
+    const failing = () => {
+      calls++
+      return Promise.reject(new Error('Project not found'))
+    }
+    await expect(withReconnect(failing)).rejects.toThrow('Project not found')
+    expect(calls).toBe(1)
   })
 })
 

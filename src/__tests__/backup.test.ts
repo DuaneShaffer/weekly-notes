@@ -1,17 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { closeDB, DB_NAME } from '../db/db'
+import { describe, expect, it } from 'vitest'
+import { wipeDatabase } from '../test-setup'
 import * as repo from '../db/repo'
 import { makeBackup, parseBackupText, validateBackup, BACKUP_FORMAT_VERSION } from '../backup/format'
 import { getSnapshot, mergeData, readAllData, replaceAllData, undoLastRestore } from '../backup/store'
-
-async function resetDB() {
-  await closeDB()
-  await new Promise<void>((resolve, reject) => {
-    const req = indexedDB.deleteDatabase(DB_NAME)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
 
 async function seed(name: string, notes: string) {
   const project = await repo.createProject({ name })
@@ -21,8 +12,6 @@ async function seed(name: string, notes: string) {
   await repo.saveAnswer(session.id, question.id, notes)
   return { project, question, session }
 }
-
-beforeEach(resetDB)
 
 describe('backup format', () => {
   it('round-trips everything through JSON', async () => {
@@ -77,7 +66,7 @@ describe('restore', () => {
   it('replaces all data and can undo the replacement', async () => {
     await seed('Alpha', 'alpha notes')
     const backup = await readAllData()
-    await resetDB()
+    await wipeDatabase()
     await seed('Beta', 'beta notes')
     const before = await readAllData()
 

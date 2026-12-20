@@ -4,7 +4,7 @@ import { TopBar } from '../components/TopBar'
 import { QuestionDraftList, draftKey, type DraftItem } from '../components/QuestionDraftList'
 import { LeaveSheet } from '../components/LeaveSheet'
 import { LoadError, Loading, NotFound } from '../components/States'
-import { useToast } from '../components/Toast'
+import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
 import { getProject, listQuestions, saveQuestions } from '../db/repo'
@@ -12,6 +12,7 @@ import { planImport } from '../lib/matching'
 import { linesFromPlainText, type TextLine } from '../pdf/lines'
 import { termsFor } from '../lib/terms'
 import { linesToText, parseQuestions, type ParseStrategy } from '../pdf/parse'
+import { errorText } from '../lib/errors'
 
 type Step =
   | { kind: 'choose'; error?: string }
@@ -49,11 +50,13 @@ export function ImportPage() {
   const { project, questions } = data
   const existing = questions.filter((q) => !q.archived).length
   const source = step.kind === 'review' && step.source !== 'Pasted text' ? step.source : ''
+  const terms = termsFor(project)
   const plan = planImport(
     questions,
     included.map((i) => ({ text: i.text, section: i.section, sourcePdf: source })),
-    existing > 0 ? mode : 'replace',
+    mode,
   )
+  const toSave = plan.matched + plan.added
 
   function review(lines: TextLine[], source: string, pages?: number[]) {
     const pageCount = Math.max(1, ...lines.map((l) => l.page))
@@ -97,7 +100,7 @@ export function ImportPage() {
       }
       review(lines, file.name)
     } catch (e) {
-      setStep({ kind: 'choose', error: e instanceof Error ? e.message : 'The PDF could not be read.' })
+      setStep({ kind: 'choose', error: errorText(e, 'The PDF could not be read.') })
     }
   }
 
@@ -105,11 +108,11 @@ export function ImportPage() {
     setSaving(true)
     try {
       await saveQuestions(project.id, plan.drafts)
-      toast(`Saved ${plan.matched + plan.added} question${plan.matched + plan.added === 1 ? '' : 's'}`)
+      toast(`Saved ${terms.count(toSave)}`)
       navigate(`/projects/${project.id}`, { replace: true })
     } catch (e) {
       setSaving(false)
-      toast(e instanceof Error ? `Not saved: ${e.message}` : 'The questions could not be saved.')
+      toast(`Not saved: ${errorText(e, 'the questions could not be saved')}`, LONG_TOAST_MS)
     }
   }
 
@@ -214,7 +217,7 @@ export function ImportPage() {
               <pre className="raw-text">{linesToText(step.lines.filter((l) => step.pages.includes(l.page)))}</pre>
             </details>
 
-            {items.length > 0 && <QuestionDraftList items={items} onChange={setItems} mode="review" terms={termsFor(project)} />}
+            {items.length > 0 && <QuestionDraftList items={items} onChange={setItems} mode="review" terms={terms} />}
             <button
               type="button"
               className="button block"
@@ -262,9 +265,8 @@ export function ImportPage() {
               >
                 Start over
               </button>
-              <button type="button" className="button primary" disabled={plan.matched + plan.added === 0 || saving} onClick={save}>
-                {existing > 0 && mode === 'replace' ? 'Replace with' : 'Add'} {plan.matched + plan.added} question
-                {plan.matched + plan.added === 1 ? '' : 's'}
+              <button type="button" className="button primary" disabled={toSave === 0 || saving} onClick={save}>
+                {existing > 0 && mode === 'replace' ? 'Replace with' : 'Add'} {terms.count(toSave)}
               </button>
             </div>
           </>

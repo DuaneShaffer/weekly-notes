@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { withReconnect } from '../db/db'
+import { clearDraft, writeDraft } from '../lib/drafts'
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
@@ -23,13 +23,13 @@ export async function flushAllAutosaves(): Promise<void> {
  * Saves `value` shortly after it stops changing, and immediately when the
  * editor unmounts or the page is hidden. `storedValue` is what the database
  * holds when the editor mounts; remount (with a key) to edit another record.
- * A failed save is retried until it succeeds or the editor unmounts.
+ * Until a change is saved it is also kept as a draft under `draftKey`, and a
+ * failed save is retried until it succeeds or the editor unmounts.
  */
 export function useAutosave(
   value: string,
   save: (value: string) => Promise<void>,
-  storedValue: string,
-  delay = 600,
+  { storedValue, draftKey, delay = 600 }: { storedValue: string; draftKey: string; delay?: number },
 ): SaveState {
   const [state, setState] = useState<SaveState>('idle')
   const latest = useRef(value)
@@ -38,8 +38,6 @@ export function useAutosave(
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const chain = useRef<Promise<void>>(Promise.resolve())
   const mounted = useRef(true)
-
-  const flushRef = useRef<() => Promise<void>>(() => Promise.resolve())
 
   saveRef.current = save
   latest.current = value
@@ -51,16 +49,18 @@ export function useAutosave(
     saved.current = next
     if (mounted.current) setState('saving')
     chain.current = chain.current
-      .then(() => withReconnect(() => saveRef.current(next)))
+      .then(() => saveRef.current(next))
       .then(
         () => {
-          if (mounted.current && latest.current === next) setState('saved')
+          if (latest.current !== next) return
+          clearDraft(draftKey)
+          if (mounted.current) setState('saved')
         },
         () => {
           saved.current = '\u0000unsaved'
           if (mounted.current) {
             setState('error')
-            timer.current = setTimeout(() => void flushRef.current(), RETRY_MS)
+            timer.current = setTimeout(() => void flush(), RETRY_MS)
           } else {
             window.dispatchEvent(new Event(SAVE_FAILED_EVENT))
           }
@@ -70,19 +70,20 @@ export function useAutosave(
     inFlight.add(pending)
     void pending.finally(() => inFlight.delete(pending))
     return pending
-  }, [])
-  flushRef.current = flush
+  }, [draftKey])
 
   useEffect(() => {
     if (value === saved.current) {
       clearTimeout(timer.current)
+      clearDraft(draftKey)
       setState((s) => (s === 'pending' ? 'saved' : s))
       return
     }
+    writeDraft(draftKey, value)
     setState('pending')
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, delay)
-  }, [value, delay, flush])
+  }, [value, delay, flush, draftKey])
 
   useEffect(() => {
     mounted.current = true

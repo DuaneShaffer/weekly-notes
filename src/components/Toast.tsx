@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SAVE_FAILED_EVENT } from '../hooks/useAutosave'
+import { errorText } from '../lib/errors'
+
+export const LONG_TOAST_MS = 8000
 
 const ToastContext = createContext<(message: string, duration?: number) => void>(() => {})
 
@@ -15,11 +18,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onFailed = () =>
-      show('A note was not saved. A copy is kept on this device and comes back when you reopen it.', 8000)
-    const onUnhandled = (event: PromiseRejectionEvent) => {
-      const reason = event.reason instanceof Error ? ` (${event.reason.message})` : ''
-      show(`That change was not saved${reason}. Try again.`, 8000)
-    }
+      show('A note was not saved. A copy is kept on this device and comes back when you reopen it.', LONG_TOAST_MS)
+    const onUnhandled = (event: PromiseRejectionEvent) => show(errorText(event.reason, 'Something went wrong'), LONG_TOAST_MS)
     window.addEventListener(SAVE_FAILED_EVENT, onFailed)
     window.addEventListener('unhandledrejection', onUnhandled)
     return () => {

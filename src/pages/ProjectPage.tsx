@@ -4,12 +4,14 @@ import { TopBar } from '../components/TopBar'
 import { Sheet } from '../components/Sheet'
 import { ChevronRight } from '../components/Icons'
 import { LoadError, Loading, NotFound } from '../components/States'
+import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { createSession, getProject, listQuestions, listSessions, summarizeSessions } from '../db/repo'
 import { todayLocal } from '../lib/dates'
 import { groupBySection } from '../lib/sections'
 import { termsFor } from '../lib/terms'
 import { SessionRow } from './SessionRow'
+import { errorText } from '../lib/errors'
 
 async function loadProject(projectId: string) {
   const project = await getProject(projectId)
@@ -26,6 +28,7 @@ async function loadProject(projectId: string) {
 export function ProjectPage() {
   const { projectId = '' } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const { data, error } = useQuery(() => loadProject(projectId), [projectId])
   const [startOpen, setStartOpen] = useState(false)
   const [date, setDate] = useState(todayLocal)
@@ -47,8 +50,9 @@ export function ProjectPage() {
     try {
       const session = await createSession(project.id, { date, title })
       navigate(`/sessions/${session.id}/q/${questions[0].id}`)
-    } finally {
+    } catch (e) {
       setBusy(false)
+      toast(`The session was not started: ${errorText(e, 'unknown error')}`, LONG_TOAST_MS)
     }
   }
 

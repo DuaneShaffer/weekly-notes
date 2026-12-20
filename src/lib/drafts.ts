@@ -1,38 +1,33 @@
 const PREFIX = 'weekly-notes:draft:'
 
+// localStorage throws when storage is full or disabled; a draft is a best-effort extra copy, so carry on without it.
+function safely<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch {
+    return fallback
+  }
+}
+
 /**
  * A synchronous copy of text not yet confirmed saved to IndexedDB. It survives
  * a reload, a killed app, or a failed save, and is restored into the editor.
  */
 export function readDraft(key: string): string | null {
-  try {
-    return localStorage.getItem(PREFIX + key)
-  } catch {
-    return null
-  }
+  return safely(() => localStorage.getItem(PREFIX + key), null)
 }
 
 export function writeDraft(key: string, value: string): void {
-  try {
-    localStorage.setItem(PREFIX + key, value)
-  } catch {
-    // Storage full or unavailable: the IndexedDB save still runs.
-  }
+  safely(() => localStorage.setItem(PREFIX + key, value), undefined)
 }
 
 export function clearDraft(key: string): void {
-  try {
-    localStorage.removeItem(PREFIX + key)
-  } catch {
-    // Nothing to clear.
-  }
+  safely(() => localStorage.removeItem(PREFIX + key), undefined)
 }
 
 /** Drafts belong to the data they were typed against, so a restore discards them. */
 export function clearAllDrafts(): void {
-  try {
+  safely(() => {
     for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) localStorage.removeItem(key)
-  } catch {
-    // Nothing to clear.
-  }
+  }, undefined)
 }

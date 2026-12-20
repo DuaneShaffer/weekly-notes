@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { TopBar } from './TopBar'
+import { errorText } from '../lib/errors'
 
 export function Loading() {
   return <div className="loading">Loading…</div>
@@ -29,7 +30,7 @@ export function LoadError({ error }: { error: unknown }) {
         <p>
           <strong>Your data could not be read.</strong>
         </p>
-        <p>{error instanceof Error ? error.message : String(error)}</p>
+        <p>{errorText(error, String(error))}</p>
         <p>Close the app completely and open it again. If this keeps happening, restore a backup from Settings.</p>
       </div>
     </main>
