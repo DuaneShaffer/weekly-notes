@@ -182,6 +182,11 @@ export function SettingsPage() {
             {data?.usage !== undefined ? ` The app is using about ${formatBytes(data.usage)}.` : ''}
           </p>
           {data && <Counts counts={data.counts} />}
+          {isStandalone() && (
+            <p className="muted small" style={{ marginTop: 14 }}>
+              Removing Weekly Notes from your Home Screen deletes its notes. Export a backup first.
+            </p>
+          )}
           {data && !data.persisted && (
             <>
               <p className="muted small" style={{ marginTop: 14 }}>

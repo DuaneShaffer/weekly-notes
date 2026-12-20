@@ -135,7 +135,7 @@ describe('project kinds in backups', () => {
   })
 })
 
-describe('review fixes', () => {
+describe('restore edge cases', () => {
   it('rejects timestamps that would not sort correctly as text', async () => {
     await seed('Alpha', 'notes')
     const data = await readAllData()
@@ -158,6 +158,18 @@ describe('review fixes', () => {
     expect(await getSnapshot()).toBeDefined()
     await repo.deleteProject(backup.projects[0].id)
     await replaceAllData(backup)
+    expect(await getSnapshot()).toBeUndefined()
+  })
+})
+
+describe('restore atomicity', () => {
+  it('leaves data and undo untouched when a replace fails part way', async () => {
+    await seed('Alpha', 'alpha notes')
+    const before = await readAllData()
+    const broken = structuredClone(before)
+    broken.projects.push({ ...broken.projects[0] })
+    await expect(replaceAllData(broken)).rejects.toThrow()
+    expect(await readAllData()).toEqual(before)
     expect(await getSnapshot()).toBeUndefined()
   })
 })

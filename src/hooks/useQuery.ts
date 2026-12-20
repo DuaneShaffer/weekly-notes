@@ -1,5 +1,6 @@
 import { useEffect, useState, type DependencyList } from 'react'
 import { onDataChange } from '../lib/events'
+import { withReconnect } from '../db/db'
 
 export interface QueryState<T> {
   data: T | undefined
@@ -31,7 +32,7 @@ export function useQuery<T>(load: () => Promise<T>, deps: DependencyList): Query
   useEffect(() => {
     let cancelled = false
     const forDeps = deps
-    load().then(
+    withReconnect(load).then(
       (data) => !cancelled && setLoaded({ deps: forDeps, data, error: undefined }),
       (error) =>
         !cancelled &&

@@ -55,10 +55,9 @@ describe('projects and questions', () => {
     expect(await repo.getQuestionHistory(answered.id)).toHaveLength(1)
   })
 
-  it('appends imported questions after existing ones', async () => {
+  it('keeps each question\'s source PDF', async () => {
     const project = await repo.createProject({ name: 'P' })
-    await repo.saveQuestions(project.id, [{ text: 'One', section: '' }])
-    await repo.appendQuestions(project.id, [{ text: 'Two', section: 'S', sourcePdf: 'week.pdf' }])
+    await repo.saveQuestions(project.id, [{ text: 'One', section: '' }, { text: 'Two', section: 'S', sourcePdf: 'week.pdf' }])
     const questions = await repo.listQuestions(project.id)
     expect(questions.map((q) => [q.text, q.order, q.sourcePdf])).toEqual([
       ['One', 0, ''],
@@ -102,8 +101,9 @@ describe('sessions and answers', () => {
     expect(history.map((h) => h.answer.notes)).toEqual(['week two notes', 'week one notes'])
     expect(history[1].session.title).toBe('Week 1')
 
-    const others = await repo.getQuestionHistory(q.id, { excludeSessionId: week2.id })
-    expect(others.map((h) => h.answer.notes)).toEqual(['week one notes'])
+    const beforeWeek2 = await repo.getQuestionHistory(q.id, { before: week2 })
+    expect(beforeWeek2.map((h) => h.answer.notes)).toEqual(['week one notes'])
+    expect(await repo.getQuestionHistory(q.id, { before: week1 })).toEqual([])
   })
 
   it('does not create an answer for empty notes and hides cleared answers from history', async () => {

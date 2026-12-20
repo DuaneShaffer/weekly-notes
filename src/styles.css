@@ -246,6 +246,10 @@ a {
 .section-heading a,
 .section-heading button {
   font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin: -12px 0;
 }
 
 /* Grouped lists */
@@ -623,9 +627,10 @@ a {
 }
 
 .history-link {
-  display: inline-block;
-  font-size: 14px;
-  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 15px;
 }
 
 .history-empty {
@@ -644,8 +649,8 @@ a {
 }
 
 .progress-dot {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -874,7 +879,7 @@ a {
 }
 
 .edit-item .input {
-  font-size: 15px;
+  font-size: 16px;
   min-height: 40px;
   padding: 8px 12px;
 }
@@ -1015,9 +1020,17 @@ details > summary {
 }
 
 .update-banner .button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   font-size: 15px;
+}
+
+.update-banner .button.plain {
+  color: var(--paper);
+}
+
+body:has(.bottom-bar) .update-banner {
+  bottom: calc(84px + var(--safe-bottom));
 }
 
 .meta-grid {
@@ -1123,4 +1136,12 @@ details > summary {
 .chip input:focus-visible + span {
   outline: 3px solid var(--pen);
   outline-offset: 2px;
+}
+
+.session-context {
+  margin: 0 4px;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--muted);
+  font-size: 16px;
 }

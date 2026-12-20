@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { withReconnect } from '../db/db'
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error'
 
 export const SAVE_FAILED_EVENT = 'weekly-notes:save-failed'
+const RETRY_MS = 5000
 
 const activeFlushes = new Set<() => Promise<void>>()
 const inFlight = new Set<Promise<void>>()
@@ -19,17 +21,25 @@ export async function flushAllAutosaves(): Promise<void> {
 
 /**
  * Saves `value` shortly after it stops changing, and immediately when the
- * editor unmounts or the page is hidden. Mount the editor with its stored
- * value; remount it (with a key) to edit a different record.
+ * editor unmounts or the page is hidden. `storedValue` is what the database
+ * holds when the editor mounts; remount (with a key) to edit another record.
+ * A failed save is retried until it succeeds or the editor unmounts.
  */
-export function useAutosave(value: string, save: (value: string) => Promise<void>, delay = 600): SaveState {
+export function useAutosave(
+  value: string,
+  save: (value: string) => Promise<void>,
+  storedValue: string,
+  delay = 600,
+): SaveState {
   const [state, setState] = useState<SaveState>('idle')
   const latest = useRef(value)
-  const saved = useRef(value)
+  const saved = useRef(storedValue)
   const saveRef = useRef(save)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const chain = useRef<Promise<void>>(Promise.resolve())
   const mounted = useRef(true)
+
+  const flushRef = useRef<() => Promise<void>>(() => Promise.resolve())
 
   saveRef.current = save
   latest.current = value
@@ -41,15 +51,19 @@ export function useAutosave(value: string, save: (value: string) => Promise<void
     saved.current = next
     if (mounted.current) setState('saving')
     chain.current = chain.current
-      .then(() => saveRef.current(next))
+      .then(() => withReconnect(() => saveRef.current(next)))
       .then(
         () => {
           if (mounted.current && latest.current === next) setState('saved')
         },
         () => {
           saved.current = '\u0000unsaved'
-          if (mounted.current) setState('error')
-          else window.dispatchEvent(new Event(SAVE_FAILED_EVENT))
+          if (mounted.current) {
+            setState('error')
+            timer.current = setTimeout(() => void flushRef.current(), RETRY_MS)
+          } else {
+            window.dispatchEvent(new Event(SAVE_FAILED_EVENT))
+          }
         },
       )
     const pending = chain.current
@@ -57,6 +71,7 @@ export function useAutosave(value: string, save: (value: string) => Promise<void
     void pending.finally(() => inFlight.delete(pending))
     return pending
   }, [])
+  flushRef.current = flush
 
   useEffect(() => {
     if (value === saved.current) {

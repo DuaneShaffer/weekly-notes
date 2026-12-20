@@ -9,3 +9,4 @@ coverage/
 # Personal data must never be committed: source PDFs and app backups.
 *.pdf
 weekly-notes-backup-*.json
+*.tsbuildinfo

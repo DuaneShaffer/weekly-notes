@@ -64,9 +64,13 @@ function ProjectForm({ project }: { project?: Project }) {
   async function remove() {
     if (!project) return
     setBusy(true)
-    await deleteProject(project.id)
-    toast(`Deleted ${project.name}`)
-    navigate('/', { replace: true })
+    try {
+      await deleteProject(project.id)
+      toast(`Deleted ${project.name}`)
+      navigate('/', { replace: true })
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (

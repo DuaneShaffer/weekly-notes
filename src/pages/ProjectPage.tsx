@@ -44,8 +44,12 @@ export function ProjectPage() {
   async function start(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
-    const session = await createSession(project.id, { date, title })
-    navigate(`/sessions/${session.id}/q/${questions[0].id}`)
+    try {
+      const session = await createSession(project.id, { date, title })
+      navigate(`/sessions/${session.id}/q/${questions[0].id}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function openStart() {

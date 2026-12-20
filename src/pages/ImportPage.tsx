@@ -7,7 +7,8 @@ import { LoadError, Loading, NotFound } from '../components/States'
 import { useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
-import { appendQuestions, getProject, listQuestions, saveQuestions } from '../db/repo'
+import { getProject, listQuestions, saveQuestions } from '../db/repo'
+import { planImport } from '../lib/matching'
 import { linesFromPlainText, type TextLine } from '../pdf/lines'
 import { termsFor } from '../lib/terms'
 import { linesToText, parseQuestions, type ParseStrategy } from '../pdf/parse'
@@ -30,7 +31,7 @@ export function ImportPage() {
   const toast = useToast()
   const { data, error } = useQuery(async () => {
     const project = await getProject(projectId)
-    return project ? { project, existing: (await listQuestions(projectId)).length } : null
+    return project ? { project, questions: await listQuestions(projectId, { includeArchived: true }) } : null
   }, [projectId])
   const [step, setStep] = useState<Step>({ kind: 'choose' })
   const [items, setItems] = useState<DraftItem[]>([])
@@ -45,7 +46,14 @@ export function ImportPage() {
   if (error) return <LoadError error={error} />
   if (data === undefined) return <Loading />
   if (data === null) return <NotFound what="Project" />
-  const { project, existing } = data
+  const { project, questions } = data
+  const existing = questions.filter((q) => !q.archived).length
+  const source = step.kind === 'review' && step.source !== 'Pasted text' ? step.source : ''
+  const plan = planImport(
+    questions,
+    included.map((i) => ({ text: i.text, section: i.section, sourcePdf: source })),
+    existing > 0 ? mode : 'replace',
+  )
 
   function review(lines: TextLine[], source: string, pages?: number[]) {
     const pageCount = Math.max(1, ...lines.map((l) => l.page))
@@ -95,13 +103,16 @@ export function ImportPage() {
 
   async function save() {
     setSaving(true)
-    const source = step.kind === 'review' && step.source !== 'Pasted text' ? step.source : ''
-    const drafts = included.map((i) => ({ text: i.text, section: i.section, sourcePdf: source }))
-    const result =
-      mode === 'replace' ? await saveQuestions(project.id, drafts) : await appendQuestions(project.id, drafts)
-    toast(`Added ${result.created} question${result.created === 1 ? '' : 's'}`)
-    navigate(`/projects/${project.id}`, { replace: true })
+    try {
+      await saveQuestions(project.id, plan.drafts)
+      toast(`Saved ${plan.matched + plan.added} question${plan.matched + plan.added === 1 ? '' : 's'}`)
+      navigate(`/projects/${project.id}`, { replace: true })
+    } catch (e) {
+      setSaving(false)
+      toast(e instanceof Error ? `Not saved: ${e.message}` : 'The questions could not be saved.')
+    }
   }
+
 
   const back = { to: `/projects/${project.id}`, label: project.name }
 
@@ -231,6 +242,14 @@ export function ImportPage() {
               </fieldset>
             )}
 
+            {existing > 0 && (plan.matched > 0 || plan.skipped > 0) && (
+              <p className="muted small" style={{ margin: '0 4px' }}>
+                {plan.matched > 0 &&
+                  `${plan.matched} match questions this project already had, so their earlier answers stay attached. `}
+                {plan.skipped > 0 && `${plan.skipped} are already in the project and will be skipped.`}
+              </p>
+            )}
+
             <div className="button-row">
               <button
                 type="button"
@@ -243,8 +262,9 @@ export function ImportPage() {
               >
                 Start over
               </button>
-              <button type="button" className="button primary" disabled={included.length === 0 || saving} onClick={save}>
-                {mode === 'replace' ? 'Replace with' : 'Add'} {included.length} question{included.length === 1 ? '' : 's'}
+              <button type="button" className="button primary" disabled={plan.matched + plan.added === 0 || saving} onClick={save}>
+                {existing > 0 && mode === 'replace' ? 'Replace with' : 'Add'} {plan.matched + plan.added} question
+                {plan.matched + plan.added === 1 ? '' : 's'}
               </button>
             </div>
           </>

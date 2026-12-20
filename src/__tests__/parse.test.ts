@@ -203,7 +203,7 @@ Area one
   })
 })
 
-describe('review fixes', () => {
+describe('numbering variants and word repair', () => {
   it('recognises (1) and "1 -" numbering', () => {
     expect(texts('(1) What happened?\n(2) Why?')).toEqual(['What happened?', 'Why?'])
     expect(texts('1 - What happened?\n2 - Why?')).toEqual(['What happened?', 'Why?'])

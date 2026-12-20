@@ -84,7 +84,6 @@ export async function getQuestion(id: string): Promise<Question | undefined> {
 }
 
 export interface QuestionDraft {
-  /** Present for questions that already exist. */
   id?: string
   text: string
   section: string
@@ -158,11 +157,6 @@ export function saveQuestions(projectId: string, drafts: QuestionDraft[]): Promi
   })
 }
 
-export async function appendQuestions(projectId: string, drafts: QuestionDraft[]): Promise<SaveQuestionsResult> {
-  const current = await listQuestions(projectId)
-  return saveQuestions(projectId, [...current.map((q) => ({ id: q.id, text: q.text, section: q.section })), ...drafts])
-}
-
 // Sessions
 
 export async function getSession(id: string): Promise<Session | undefined> {
@@ -187,21 +181,28 @@ export interface SessionSummary {
 
 export async function summarizeSessions(sessions: Session[]): Promise<SessionSummary[]> {
   const db = await getDB()
-  const summaries: SessionSummary[] = []
-  const totals = new Map<string, number>()
-  for (const session of sessions) {
-    const project = await db.get('projects', session.projectId)
+  const projectIds = [...new Set(sessions.map((s) => s.projectId))]
+  const perProject = new Map<string, { project: Project; total: number; answered: Map<string, number> }>()
+  for (const projectId of projectIds) {
+    const tx = db.transaction(['projects', 'questions', 'answers'], 'readonly')
+    const [project, questions, answers] = await Promise.all([
+      tx.objectStore('projects').get(projectId),
+      tx.objectStore('questions').index('projectId').getAll(projectId),
+      tx.objectStore('answers').index('projectId').getAll(projectId),
+    ])
     if (!project) continue
-    if (!totals.has(project.id)) totals.set(project.id, (await listQuestions(project.id)).length)
-    const answers = await db.getAllFromIndex('answers', 'sessionId', session.id)
-    summaries.push({
-      session,
-      project,
-      answered: answers.filter((a) => a.notes.trim()).length,
-      total: totals.get(project.id) ?? 0,
-    })
+    const active = new Set(questions.filter((q) => !q.archived).map((q) => q.id))
+    const answered = new Map<string, number>()
+    for (const a of answers) {
+      if (a.notes.trim() && active.has(a.questionId)) answered.set(a.sessionId, (answered.get(a.sessionId) ?? 0) + 1)
+    }
+    perProject.set(projectId, { project, total: active.size, answered })
   }
-  return summaries
+  return sessions.flatMap((session) => {
+    const entry = perProject.get(session.projectId)
+    if (!entry) return []
+    return [{ session, project: entry.project, answered: entry.answered.get(session.id) ?? 0, total: entry.total }]
+  })
 }
 
 export async function listRecentSessions(limit: number): Promise<SessionSummary[]> {
@@ -262,7 +263,6 @@ export async function getAnswer(sessionId: string, questionId: string): Promise<
   return (await getDB()).getFromIndex('answers', 'sessionQuestion', [sessionId, questionId])
 }
 
-/** Writes this session's notes for a question. Other sessions' answers are never touched. */
 export function saveAnswer(sessionId: string, questionId: string, notes: string): Promise<void> {
   return mutate(async () => {
     const tx = (await getDB()).transaction(['answers', 'sessions'], 'readwrite')
@@ -288,20 +288,35 @@ export interface HistoryEntry {
   session: Session
 }
 
-/** Answers to a question across sessions, most recent session first. */
+function isBefore(a: Session, b: Pick<Session, 'date' | 'createdAt'>): boolean {
+  return a.date < b.date || (a.date === b.date && a.createdAt < b.createdAt)
+}
+
+/**
+ * Answers to a question across sessions, most recent session first. With
+ * `before`, only sessions held earlier than that one are included.
+ */
 export async function getQuestionHistory(
   questionId: string,
-  opts: { excludeSessionId?: string } = {},
+  opts: { before?: Session } = {},
 ): Promise<HistoryEntry[]> {
   const db = await getDB()
-  const answers = await db.getAllFromIndex('answers', 'questionId', questionId)
+  const question = await db.get('questions', questionId)
+  if (!question) return []
+  const tx = db.transaction(['answers', 'sessions'], 'readonly')
+  const [answers, sessions] = await Promise.all([
+    tx.objectStore('answers').index('questionId').getAll(questionId),
+    tx.objectStore('sessions').index('projectId').getAll(question.projectId),
+  ])
+  const sessionById = new Map(sessions.map((s) => [s.id, s]))
   const entries: HistoryEntry[] = []
   for (const answer of answers) {
-    if (answer.sessionId === opts.excludeSessionId || !answer.notes.trim()) continue
-    const session = await db.get('sessions', answer.sessionId)
-    if (session) entries.push({ answer, session })
+    const session = sessionById.get(answer.sessionId)
+    if (!session || !answer.notes.trim()) continue
+    if (opts.before && !isBefore(session, opts.before)) continue
+    entries.push({ answer, session })
   }
-  return entries.sort((a, b) => bySessionDateDesc(a.session, b.session))
+  return entries.sort((x, y) => bySessionDateDesc(x.session, y.session))
 }
 
 // Meta
@@ -316,7 +331,3 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   notifyDataChange()
 }
 
-export async function deleteMeta(key: string): Promise<void> {
-  await (await getDB()).delete('meta', key)
-  notifyDataChange()
-}

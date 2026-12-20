@@ -17,9 +17,9 @@ async function loadQuestion(questionId: string) {
     listSessions(project.id),
     listQuestions(project.id),
   ])
-  const openSession = sessions.find((s) => !s.finishedAt)
+  const latest = sessions.at(0)
   const position = questions.findIndex((q) => q.id === questionId)
-  return { question, project, history, openSession, position }
+  return { question, project, history, latest, position }
 }
 
 export function QuestionPage() {
@@ -30,9 +30,9 @@ export function QuestionPage() {
   if (data === undefined) return <Loading />
   if (data === null) return <NotFound what="Question" />
 
-  const { question, project, history, openSession, position } = data
-  const openAnswer = openSession && history.find((h) => h.session.id === openSession.id)
-  const earlier = history.filter((h) => h.session.id !== openSession?.id)
+  const { question, project, history, latest, position } = data
+  const openAnswer = latest && history.find((h) => h.session.id === latest.id)
+  const earlier = history.filter((h) => h.session.id !== latest?.id)
   const terms = termsFor(project)
   const people = project.kind === 'people'
 
@@ -46,6 +46,7 @@ export function QuestionPage() {
         <header>
           {question.section && <p className="question-section">{question.section}</p>}
           <h1 className="question-text">{question.text}</h1>
+          {question.sourcePdf && <p className="subtitle small">From {question.sourcePdf}</p>}
           {question.archived && (
             <p className="subtitle small">
               This {terms.item} was removed from the project. Earlier notes are kept here.
@@ -53,11 +54,11 @@ export function QuestionPage() {
           )}
         </header>
 
-        {openSession && !question.archived && (
+        {latest && !question.archived && (
           <section className="panel">
-            <h2>Current session</h2>
+            <h2>Latest session</h2>
             <p>
-              {openSession.title || formatDate(openSession.date, { weekday: true })}
+              {latest.title || formatDate(latest.date, { weekday: true })}
               {openAnswer ? '' : '. No notes yet.'}
             </p>
             {openAnswer && (
@@ -65,7 +66,7 @@ export function QuestionPage() {
                 {openAnswer.answer.notes}
               </p>
             )}
-            <Link className="button primary block" to={`/sessions/${openSession.id}/q/${question.id}`}>
+            <Link className="button primary block" to={`/sessions/${latest.id}/q/${question.id}`}>
               {openAnswer ? 'Edit notes' : 'Add notes'}
             </Link>
           </section>
@@ -74,10 +75,10 @@ export function QuestionPage() {
         <section>
           <div className="section-heading">
             <h2>
-              {openSession ? terms.earlier : terms.all} <span className="count">{earlier.length || ''}</span>
+              {latest ? terms.earlier : terms.all} <span className="count">{earlier.length || ''}</span>
             </h2>
           </div>
-          <HistoryList entries={earlier} emptyText={openSession ? terms.noEarlier : terms.noneYet} linkToSession />
+          <HistoryList entries={earlier} emptyText={latest ? terms.noEarlier : terms.noneYet} linkToSession />
         </section>
       </main>
     </div>

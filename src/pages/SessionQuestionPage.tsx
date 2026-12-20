@@ -13,23 +13,26 @@ import {
   getSession,
   getSessionAnswers,
   listQuestions,
+  listSessions,
   saveAnswer,
 } from '../db/repo'
 import type { Question } from '../db/types'
 import { termsFor } from '../lib/terms'
+import { formatDate } from '../lib/dates'
 
 async function loadContext(sessionId: string) {
   await savesSettled()
   const session = await getSession(sessionId)
   if (!session) return null
-  const [project, questions, answers] = await Promise.all([
+  const [project, questions, answers, sessions] = await Promise.all([
     getProject(session.projectId),
     listQuestions(session.projectId),
     getSessionAnswers(sessionId),
+    listSessions(session.projectId),
   ])
   if (!project) return null
   const answered = new Set([...answers.values()].filter((a) => a.notes.trim()).map((a) => a.questionId))
-  return { session, project, questions, answered }
+  return { session, project, questions, answered, latest: sessions[0] }
 }
 
 export function SessionQuestionPage() {
@@ -38,20 +41,24 @@ export function SessionQuestionPage() {
   const context = useQuery(() => loadContext(sessionId), [sessionId])
   const current = useQuery(async () => {
     await savesSettled()
+    const session = await getSession(sessionId)
     const [question, answer, history] = await Promise.all([
       getQuestion(questionId),
       getAnswer(sessionId, questionId),
-      getQuestionHistory(questionId, { excludeSessionId: sessionId }),
+      session ? getQuestionHistory(questionId, { before: session }) : [],
     ])
     return question ? { question, answer, history } : null
   }, [sessionId, questionId])
 
-  if (context.error || current.error) return <LoadError error={context.error ?? current.error} />
+  if ((context.error && !context.data) || (current.error && !current.data)) {
+    return <LoadError error={context.error ?? current.error} />
+  }
   if (context.data === null) return <NotFound what="Session" />
   if (current.data === null) return <NotFound what="Question" />
   if (!context.data) return <Loading />
 
-  const { session, project, questions, answered } = context.data
+  const { session, project, questions, answered, latest } = context.data
+  const isLatest = !latest || latest.id === session.id
   const terms = termsFor(project)
   const loaded = current.data && current.data.question.id === questionId ? current.data : undefined
   const question = questions.find((q) => q.id === questionId) ?? loaded?.question
@@ -79,6 +86,23 @@ export function SessionQuestionPage() {
         }
       />
       <main className="content stack">
+        <div>
+          <p className="session-context">
+            {formatDate(session.date, { weekday: true })}
+            {session.title ? `, ${session.title}` : ''}
+          </p>
+          {!isLatest && latest && (
+            <div className="callout warning" style={{ marginTop: 10 }}>
+              <p>
+                This is an earlier session. Notes here are saved to {formatDate(session.date)}.{' '}
+                <Link to={`/sessions/${latest.id}/q/${questionId}`} replace>
+                  Go to {formatDate(latest.date)}
+                </Link>
+              </p>
+            </div>
+          )}
+        </div>
+
         <nav className="progress-dots" aria-label={terms.Items}>
           {questions.map((q, i) => (
             <button
@@ -101,6 +125,7 @@ export function SessionQuestionPage() {
           <>
             <NotesEditor
               key={`${sessionId}:${questionId}`}
+              draftKey={`answer:${sessionId}:${questionId}`}
               label={terms.notesLabel}
               initialValue={loaded.answer?.notes ?? ''}
               placeholder={terms.notesPlaceholder}

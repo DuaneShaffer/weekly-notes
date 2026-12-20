@@ -67,7 +67,7 @@ export function QuestionsEditorPage() {
       navigate(back, { replace: true })
     } catch (e) {
       setSaving(false)
-      setError(e)
+      toast(`Not saved${e instanceof Error ? `: ${e.message}` : ''}. Your edits are still here; try again.`, 8000)
     }
   }
 

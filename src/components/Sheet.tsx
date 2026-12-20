@@ -7,7 +7,6 @@ interface SheetProps {
   children: ReactNode
 }
 
-/** A modal sheet that slides up from the bottom on phones. */
 export function Sheet({ open, onClose, label, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const closingFromProps = useRef(false)

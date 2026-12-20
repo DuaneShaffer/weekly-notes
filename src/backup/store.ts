@@ -1,7 +1,9 @@
-import { getDB } from '../db/db'
+import type { IDBPTransaction } from 'idb'
+import { getDB, type NotesDB } from '../db/db'
 import { STORE_NAMES, type AppData } from '../db/types'
 import { notifyDataChange } from '../lib/events'
 import { nowIso } from '../lib/ids'
+import { clearAllDrafts } from '../lib/drafts'
 
 export const SNAPSHOT_KEY = 'restoreSnapshot'
 export const LAST_EXPORT_KEY = 'lastExportAt'
@@ -28,17 +30,24 @@ export function isEmpty(data: AppData): boolean {
   return STORE_NAMES.every((name) => data[name].length === 0)
 }
 
-async function writeSnapshot(reason: RestoreSnapshot['reason'], data: AppData): Promise<void> {
-  if (isEmpty(data)) {
-    await (await getDB()).delete('meta', SNAPSHOT_KEY)
-    return
-  }
-  const snapshot: RestoreSnapshot = { takenAt: nowIso(), reason, data }
-  await (await getDB()).put('meta', { key: SNAPSHOT_KEY, value: snapshot })
+const WRITE_STORES = [...STORE_NAMES, 'meta'] as const
+type WriteTx = IDBPTransaction<NotesDB, typeof WRITE_STORES, 'readwrite'>
+
+async function openWriteTx(): Promise<WriteTx> {
+  const tx = (await getDB()).transaction(WRITE_STORES, 'readwrite')
+  // A failed write rejects the caller's await first; this keeps the abort from also surfacing as unhandled.
+  tx.done.catch(() => {})
+  return tx
 }
 
-async function replaceStores(data: AppData): Promise<void> {
-  const tx = (await getDB()).transaction(STORE_NAMES, 'readwrite')
+/** Saved in the same transaction as the restore, so a failed restore leaves no stale undo. */
+async function writeSnapshot(tx: WriteTx, reason: RestoreSnapshot['reason'], data: AppData): Promise<void> {
+  const meta = tx.objectStore('meta')
+  if (isEmpty(data)) await meta.delete(SNAPSHOT_KEY)
+  else await meta.put({ key: SNAPSHOT_KEY, value: { takenAt: nowIso(), reason, data } satisfies RestoreSnapshot })
+}
+
+async function replaceStores(tx: WriteTx, data: AppData): Promise<void> {
   for (const name of STORE_NAMES) await tx.objectStore(name).clear()
   await Promise.all([
     ...data.projects.map((r) => tx.objectStore('projects').add(r)),
@@ -46,13 +55,16 @@ async function replaceStores(data: AppData): Promise<void> {
     ...data.sessions.map((r) => tx.objectStore('sessions').add(r)),
     ...data.answers.map((r) => tx.objectStore('answers').add(r)),
   ])
-  await tx.done
 }
 
 /** Replaces everything with `data`. The data it replaces is kept so the restore can be undone. */
 export async function replaceAllData(data: AppData): Promise<void> {
-  await writeSnapshot('replace', await readAllData())
-  await replaceStores(data)
+  const current = await readAllData()
+  const tx = await openWriteTx()
+  await writeSnapshot(tx, 'replace', current)
+  await replaceStores(tx, data)
+  await tx.done
+  clearAllDrafts()
   notifyDataChange()
 }
 
@@ -69,9 +81,10 @@ type Stamped = { id: string; updatedAt: string }
  * record, the more recently modified copy wins.
  */
 export async function mergeData(incoming: AppData): Promise<MergeResult> {
-  await writeSnapshot('merge', await readAllData())
+  const current = await readAllData()
   const result: MergeResult = { added: 0, updated: 0, unchanged: 0 }
-  const tx = (await getDB()).transaction(STORE_NAMES, 'readwrite')
+  const tx = await openWriteTx()
+  await writeSnapshot(tx, 'merge', current)
 
   async function mergeInto<T extends Stamped>(
     store: { get(id: string): Promise<T | undefined>; put(value: T): Promise<unknown> },
@@ -142,7 +155,10 @@ export async function getSnapshot(): Promise<RestoreSnapshot | undefined> {
 export async function undoLastRestore(): Promise<void> {
   const snapshot = await getSnapshot()
   if (!snapshot) throw new Error('There is no restore to undo.')
-  await replaceStores(snapshot.data)
-  await (await getDB()).delete('meta', SNAPSHOT_KEY)
+  const tx = await openWriteTx()
+  await replaceStores(tx, snapshot.data)
+  await tx.objectStore('meta').delete(SNAPSHOT_KEY)
+  await tx.done
+  clearAllDrafts()
   notifyDataChange()
 }

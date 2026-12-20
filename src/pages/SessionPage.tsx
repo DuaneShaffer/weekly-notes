@@ -183,6 +183,7 @@ export function SessionPage() {
 
         <NotesEditor
           key={session.id}
+          draftKey={`session:${session.id}`}
           label="General session notes"
           initialValue={session.notes}
           placeholder={`Anything that doesn’t belong to one ${terms.item}`}

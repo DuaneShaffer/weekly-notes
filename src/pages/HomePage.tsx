@@ -57,8 +57,9 @@ export function HomePage() {
           {installHint && (
             <div className="callout">
               <p>
-                <strong>Install on your iPhone.</strong> Tap the Share button in Safari, then “Add to Home Screen”. The
-                app then opens full screen and works offline.
+                <strong>Install on your iPhone first.</strong> Tap the Share button in Safari, then “Add to Home
+                Screen”. The app then opens full screen and works offline. The installed app keeps its own notes, separate
+                from Safari, so anything you add here won’t appear there unless you export a backup and restore it.
               </p>
               <div className="button-row">
                 <button
