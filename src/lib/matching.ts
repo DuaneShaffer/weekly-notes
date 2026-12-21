@@ -10,9 +10,7 @@ function matchKey(text: string): string {
 
 export interface ImportPlan {
   drafts: QuestionDraft[]
-  /** Imported questions that reuse an existing question, keeping its history. */
   matched: number
-  /** Imported questions skipped because the project already has them. */
   skipped: number
   added: number
 }

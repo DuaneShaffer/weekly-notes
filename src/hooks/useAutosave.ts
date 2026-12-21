@@ -18,13 +18,7 @@ export async function flushAllAutosaves(): Promise<void> {
   await Promise.all([...activeFlushes].map((flush) => flush()))
 }
 
-/**
- * Saves `value` shortly after it stops changing, and immediately when the
- * editor unmounts or the page is hidden. `storedValue` is what the database
- * holds when the editor mounts; remount (with a key) to edit another record.
- * Until a change is saved it is also kept as a draft under `draftKey`, and a
- * failed save is retried until it succeeds or the editor unmounts.
- */
+/** `storedValue` is what the database holds when the editor mounts; remount with a key to edit another record. */
 export function useAutosave(
   value: string,
   save: (value: string) => Promise<void>,

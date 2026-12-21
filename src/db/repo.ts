@@ -104,11 +104,7 @@ interface SaveQuestionsResult {
   archived: number
 }
 
-/**
- * Makes the project's active questions match `drafts`, in that order. Existing
- * questions keep their IDs so their answer history stays attached. A question
- * left out is deleted, or archived if any session has notes for it.
- */
+/** Drafts with an ID keep it, so their answer history stays attached; one left out is archived if it has notes. */
 export function saveQuestions(projectId: string, drafts: QuestionDraft[]): Promise<SaveQuestionsResult> {
   return runTx(['questions', 'answers'], 'readwrite', async (tx) => {
     const questions = tx.objectStore('questions')
@@ -289,7 +285,6 @@ export interface HistoryEntry {
   session: Session
 }
 
-/** Answers to a question across sessions, most recent session first. */
 export function getQuestionHistory(
   questionId: string,
   opts: { beforeSessionId?: string } = {},

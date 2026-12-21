@@ -15,12 +15,7 @@ function sameDeps(a: DependencyList, b: DependencyList): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
 }
 
-/**
- * Runs an IndexedDB read once pending autosaves land, and again whenever the
- * app writes data unless `reloadOnChange` is false. Data loaded for other deps
- * (an earlier route, say) is never returned, so a screen can't show one
- * record's data under another record's ID.
- */
+/** Data loaded for other deps (an earlier route, say) is never returned, so a screen can't show one record's data under another's ID. */
 export function useQuery<T>(
   load: () => Promise<T>,
   deps: DependencyList,
@@ -45,7 +40,6 @@ export function useQuery<T>(
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, version])
 
   const current = loaded && sameDeps(loaded.deps, deps) ? loaded : null

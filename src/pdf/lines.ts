@@ -63,7 +63,6 @@ export function linesFromItems(items: PositionedText[], page: number): TextLine[
   return lines
 }
 
-/** Blank lines mark paragraph breaks. */
 export function linesFromPlainText(text: string): TextLine[] {
   const lines: TextLine[] = []
   let gap = PAGE_START_GAP

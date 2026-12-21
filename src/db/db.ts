@@ -89,12 +89,7 @@ export function read<T>(work: (db: DB) => Promise<T>): Promise<T> {
   return withReconnect(async () => work(await getDB()))
 }
 
-/**
- * Runs `body` in one transaction and resolves once it commits; a committed
- * write tells every open screen to reload. Awaiting the body and the commit
- * together means a failed request can't also surface as an unhandled
- * rejection of the transaction.
- */
+/** Awaiting the body and the commit together keeps a failed request from also surfacing as an unhandled rejection. */
 export async function runTx<Names extends ArrayLike<StoreNames<NotesDB>>, Mode extends IDBTransactionMode, T>(
   stores: Names,
   mode: Mode,

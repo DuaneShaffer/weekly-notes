@@ -6,7 +6,6 @@ export interface Terms {
   Item: string
   Items: string
   addItem: string
-  /** How an item is named in navigation: people by name, questions by number. */
   label: (text: string, index: number) => string
   namePlaceholder: string
   groupLabel: string

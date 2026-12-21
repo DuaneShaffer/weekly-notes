@@ -65,7 +65,6 @@ async function replaceStores(tx: WriteTx, data: AppData): Promise<void> {
   )
 }
 
-/** Replaces everything with `data`. The data it replaces is kept so the restore can be undone. */
 export async function replaceAllData(data: AppData): Promise<void> {
   await runTx(WRITE_STORES, 'readwrite', async (tx) => {
     await writeSnapshot(tx, await readStores(tx))
@@ -81,10 +80,7 @@ export interface MergeResult {
 
 type Stamped = { id: string; updatedAt: string }
 
-/**
- * Adds records the device does not have. Where both sides have the same
- * record, the more recently modified copy wins.
- */
+/** Never deletes: records only on this device stay, and where both sides have one the newer edit wins. */
 export function mergeData(incoming: AppData): Promise<MergeResult> {
   return runTx(WRITE_STORES, 'readwrite', async (tx) => {
     const current = await readStores(tx)

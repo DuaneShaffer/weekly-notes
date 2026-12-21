@@ -95,8 +95,6 @@ a {
   white-space: nowrap;
 }
 
-/* Layout */
-
 .screen {
   display: flex;
   flex-direction: column;
@@ -114,8 +112,6 @@ a {
 .stack > * + * {
   margin-top: 24px;
 }
-
-/* Top bar */
 
 .topbar {
   position: sticky;
@@ -205,8 +201,6 @@ a {
   padding-left: 4px;
 }
 
-/* Titles */
-
 .large-title {
   font-family: var(--serif);
   font-weight: 600;
@@ -256,8 +250,6 @@ a {
   min-height: var(--tap);
   margin: -12px 0;
 }
-
-/* Grouped lists */
 
 .list {
   list-style: none;
@@ -356,8 +348,6 @@ a {
   color: var(--sheet);
 }
 
-/* Buttons */
-
 .button {
   display: inline-flex;
   align-items: center;
@@ -424,8 +414,6 @@ a {
   cursor: pointer;
   font-size: 15px;
 }
-
-/* Forms */
 
 .field {
   display: block;
@@ -576,8 +564,6 @@ form > .callout {
   font-weight: 600;
 }
 
-/* Question */
-
 .question-section {
   color: var(--muted);
   font-size: 15px;
@@ -662,8 +648,6 @@ form > .callout {
   margin: 0 4px;
 }
 
-/* Progress */
-
 .progress-dots {
   display: flex;
   flex-wrap: wrap;
@@ -728,8 +712,6 @@ form > .callout {
   transition: width 0.3s ease;
 }
 
-/* Bottom bar for question navigation */
-
 .bottom-bar {
   position: sticky;
   bottom: 0;
@@ -747,8 +729,6 @@ form > .callout {
 .bottom-bar-inner > * {
   flex: 1;
 }
-
-/* Callouts and empty states */
 
 .callout {
   background: var(--pen-soft);
@@ -806,8 +786,6 @@ form > .callout {
   font-size: 14px;
 }
 
-/* Dialog sheets */
-
 .sheet-dialog {
   border: 0;
   padding: 0;
@@ -862,8 +840,6 @@ form > .callout {
   gap: 10px;
   margin-top: 20px;
 }
-
-/* Editor cards (questions editor and import review) */
 
 .edit-list {
   list-style: none;
@@ -991,8 +967,6 @@ details > summary {
   accent-color: var(--pen);
   flex: none;
 }
-
-/* Toasts and banners */
 
 .toast-region {
   position: fixed;

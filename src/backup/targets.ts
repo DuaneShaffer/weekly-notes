@@ -13,7 +13,6 @@ function toFile(backup: BackupFile): File {
   })
 }
 
-/** iOS share sheet, which offers "Save to Files", AirDrop and mail. */
 const shareSheetTarget: BackupTarget = {
   id: 'share',
   label: 'Share or save to Files',

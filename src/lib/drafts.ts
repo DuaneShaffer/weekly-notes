@@ -1,9 +1,6 @@
+// localStorage writes synchronously, so a draft survives a reload, a killed app or a failed save that an IndexedDB write may not.
 import { readLocal, removeLocal, removeLocalWithPrefix, writeLocal } from './storage'
 
-/**
- * A synchronous copy of text not yet confirmed saved to IndexedDB. It survives
- * a reload, a killed app, or a failed save, and is restored into the editor.
- */
 const draftKey = (key: string) => `draft:${key}`
 
 export const readDraft = (key: string) => readLocal(draftKey(key))

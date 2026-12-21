@@ -59,7 +59,7 @@ export function ImportPage() {
   )
   const toSave = plan.matched + plan.added
 
-  /** `fileName` is empty for pasted text. With no `pages`, every page is used. */
+  /** `fileName` is empty for pasted text. */
   function review(lines: TextLine[], fileName: string, pages?: number[]) {
     const selected = pages ?? [...new Set(lines.map((l) => l.page))].sort((a, b) => a - b)
     const result = parseQuestions(lines.filter((l) => selected.includes(l.page)))

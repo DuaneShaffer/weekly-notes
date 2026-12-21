@@ -4,7 +4,7 @@ interface SectionGroup<T> {
   items: { item: T; index: number }[]
 }
 
-/** Groups consecutive items that share a section, keeping each item's overall position. */
+/** Only consecutive items are grouped; each keeps its index in the whole list. */
 export function groupBySection<T extends { section: string }>(items: T[]): SectionGroup<T>[] {
   const groups: SectionGroup<T>[] = []
   items.forEach((item, index) => {

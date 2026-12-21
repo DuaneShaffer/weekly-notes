@@ -120,8 +120,7 @@ function checkRecords<T>(label: string, value: unknown, shape: Shape, errors: st
 
 const MAX_ERRORS = 20
 
-/** Fields added after the first backups were written get their defaults. */
-function withProjectDefaults(value: unknown): unknown {
+function withDefaultsForOlderBackups(value: unknown): unknown {
   if (!Array.isArray(value)) return value
   return value.map((record) =>
     typeof record === 'object' && record !== null ? { kind: 'questions', notesLabel: '', ...record } : record,
@@ -143,7 +142,7 @@ export function validateBackup(input: unknown): ValidationResult {
 
   const errors: string[] = []
   const raw = file.data as Record<string, unknown>
-  const projects = checkRecords<Project>('projects', withProjectDefaults(raw.projects), PROJECT, errors)
+  const projects = checkRecords<Project>('projects', withDefaultsForOlderBackups(raw.projects), PROJECT, errors)
   const questions = checkRecords<Question>('questions', raw.questions, QUESTION, errors)
   const sessions = checkRecords<Session>('sessions', raw.sessions, SESSION, errors)
   const answers = checkRecords<Answer>('answers', raw.answers, ANSWER, errors)
