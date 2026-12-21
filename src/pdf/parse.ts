@@ -20,9 +20,17 @@ const LETTERED = /^\(?[a-h][.)]\s+\S/
 const BULLET = /^(?:[•▪◦●○■□➢►‣⁃∙·*–—-]|[^\x00-\x7F\s](?=\s+\p{Lu}))\s*(?=\S)/u
 const PAGE_NUMBER = /^(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?$/i
 
+interface NumberedStart {
+  number: number
+  rest: string
+}
+
 interface Line extends TextLine {
   clean: string
+  start: NumberedStart | null
 }
+
+const ENDS_WITH_QUESTION = /\?["”')]?$/
 
 const REAL_WORDS_ENDING_IN_F = new Set(['of', 'if', 'off', 'half', 'chief', 'brief', 'leaf', 'staff', 'stuff', 'cliff', 'proof', 'roof', 'belief', 'grief', 'thief', 'chef', 'deaf', 'golf', 'wolf', 'beef', 'reef', 'serf', 'surf', 'turf', 'loaf', 'oaf', 'elf', 'calf'])
 
@@ -47,7 +55,7 @@ function hasBrokenLigatures(lines: TextLine[]): boolean {
   return lines.some((l) => /(?:^|\s)f (?=[ilr]\p{Ll})/u.test(l.text))
 }
 
-function numberedStart(text: string): { number: number; rest: string } | null {
+function numberedStart(text: string): NumberedStart | null {
   const match = NUMBERED.exec(text) ?? NUMBERED_WORD.exec(text)
   return match ? { number: Number(match[1]), rest: match[2].trim() } : null
 }
@@ -58,11 +66,14 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)]
 }
 
+function toLine(line: TextLine, clean: string): Line {
+  return { ...line, clean, start: numberedStart(clean) }
+}
+
 function furnitureKey(line: Line): string {
   return line.clean.replace(/\d+/g, '#').toLowerCase()
 }
 
-/** Removes page numbers and running headers or footers that repeat across pages. */
 function dropPageFurniture(lines: Line[]): Line[] {
   const pages = new Set(lines.map((l) => l.page)).size
   const repeats = new Map<string, Set<number>>()
@@ -73,20 +84,18 @@ function dropPageFurniture(lines: Line[]): Line[] {
   }
   return lines.filter((line) => {
     if (PAGE_NUMBER.test(line.clean)) return false
-    if (pages < 3 || numberedStart(line.clean) || line.clean.endsWith('?')) return true
+    if (pages < 3 || line.start || line.clean.endsWith('?')) return true
     return repeats.get(furnitureKey(line))!.size < Math.max(3, pages / 2)
   })
 }
 
-/** Joins a bare "3." line with the text that follows it. */
 function joinBareNumbers(lines: Line[]): Line[] {
   const out: Line[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    const start = numberedStart(line.clean)
     const next = lines[i + 1]
-    if (start && !start.rest && next && !numberedStart(next.clean) && next.gapBefore < PARAGRAPH_GAP) {
-      out.push({ ...line, clean: `${line.clean} ${next.clean}` })
+    if (line.start && !line.start.rest && next && !next.start && next.gapBefore < PARAGRAPH_GAP) {
+      out.push(toLine(line, `${line.clean} ${next.clean}`))
       i++
     } else {
       out.push(line)
@@ -107,12 +116,12 @@ function isAllCaps(text: string): boolean {
 
 function looksLikeHeading(line: Line, next: Line | undefined, bodySize: number): boolean {
   const text = line.clean
-  if (text.length > 80 || /[.?!,;]$/.test(text) || BULLET.test(text) || numberedStart(text)) return false
+  if (text.length > 80 || /[.?!,;]$/.test(text) || BULLET.test(text) || line.start) return false
   if (bodySize && line.fontSize >= bodySize * 1.15) return true
   if (isAllCaps(text)) return true
   const words = text.split(' ').length
   const startsBlock = line.gapBefore >= PARAGRAPH_GAP
-  const leadsIntoQuestion = !!next && (!!numberedStart(next.clean) || BULLET.test(next.clean))
+  const leadsIntoQuestion = !!next && (!!next.start || BULLET.test(next.clean))
   return words <= 8 && startsBlock && leadsIntoQuestion && /^\p{Lu}/u.test(text)
 }
 
@@ -151,16 +160,15 @@ function parseNumbered(lines: Line[], bodySize: number): ParsedQuestion[] {
   }
 
   lines.forEach((line, i) => {
-    const start = numberedStart(line.clean)
-    if (start) {
+    if (line.start) {
       finish()
-      current = { text: start.rest, section, page: line.page }
+      current = { text: line.start.rest, section, page: line.page }
     } else if (looksLikeHeading(line, lines[i + 1], bodySize)) {
       finish()
       section = headingText(line.clean)
     } else if (current) {
       const q: ParsedQuestion = current
-      const afterCompleteQuestion = /\?["”')]?$/.test(q.text) && line.gapBefore >= PARAGRAPH_GAP
+      const afterCompleteQuestion = ENDS_WITH_QUESTION.test(q.text) && line.gapBefore >= PARAGRAPH_GAP
       if (LETTERED.test(line.clean)) q.text = `${q.text}\n${line.clean}`
       else if (BULLET.test(line.clean)) q.text = `${q.text}\n• ${line.clean.replace(BULLET, '')}`
       else if (afterCompleteQuestion) finish()
@@ -189,8 +197,7 @@ function paragraphs(lines: Line[], bodySize: number): Paragraph[] {
       return
     }
     const bullet = BULLET.test(line.clean)
-    const numbered = numberedStart(line.clean)
-    const text = numbered?.rest || line.clean.replace(BULLET, '')
+    const text = line.start?.rest || line.clean.replace(BULLET, '')
     if (!current || bullet || line.gapBefore >= PARAGRAPH_GAP) {
       current = { text, page: line.page, section, bullet }
       out.push(current)
@@ -208,17 +215,18 @@ function splitSentences(text: string): string[] {
 }
 const LONG_PARAGRAPH = 400
 
+const toQuestion = ({ text, section, page }: Paragraph): ParsedQuestion => ({ text, section, page })
+
 function parseByQuestionMarks(paras: Paragraph[]): ParsedQuestion[] {
   const questions: ParsedQuestion[] = []
+  const bulletList = paras.filter((p) => p.bullet).length >= 2
   for (const para of paras) {
     const hasQuestion = para.text.includes('?')
-    if (para.bullet && (hasQuestion || paras.filter((p) => p.bullet).length >= 2)) {
-      questions.push({ text: para.text, section: para.section, page: para.page })
-    } else if (hasQuestion && para.text.length <= LONG_PARAGRAPH) {
-      questions.push({ text: para.text, section: para.section, page: para.page })
+    if ((para.bullet && (hasQuestion || bulletList)) || (hasQuestion && para.text.length <= LONG_PARAGRAPH)) {
+      questions.push(toQuestion(para))
     } else if (hasQuestion) {
       for (const sentence of splitSentences(para.text)) {
-        if (/\?["”')]?$/.test(sentence)) questions.push({ text: sentence, section: para.section, page: para.page })
+        if (ENDS_WITH_QUESTION.test(sentence)) questions.push({ ...toQuestion(para), text: sentence })
       }
     }
   }
@@ -245,8 +253,7 @@ function tidy(questions: ParsedQuestion[]): ParsedQuestion[] {
 function countNumberedRun(lines: Line[]): number {
   let count = 0
   let last = 0
-  for (const line of lines) {
-    const start = numberedStart(line.clean)
+  for (const { start } of lines) {
     if (!start || !start.rest) continue
     if (start.number === last + 1 || start.number === 1) count++
     last = start.number
@@ -257,7 +264,10 @@ function countNumberedRun(lines: Line[]): number {
 export function parseQuestions(input: TextLine[]): ParseResult {
   const repair = hasBrokenLigatures(input)
   const cleaned = input
-    .map((l) => ({ ...l, clean: repair ? repairLigatures(normalize(l.text)) : normalize(l.text) }))
+    .map((l) => {
+      const text = normalize(l.text)
+      return toLine(l, repair ? repairLigatures(text) : text)
+    })
     .filter((l) => l.clean)
   const lines = joinBareNumbers(dropPageFurniture(cleaned))
   const bodySize = median(lines.map((l) => l.fontSize))
@@ -270,7 +280,7 @@ export function parseQuestions(input: TextLine[]): ParseResult {
   if (byMarks.length > 0) return { strategy: 'question-marks', questions: byMarks }
   return {
     strategy: 'paragraphs',
-    questions: tidy(paras.map((p) => ({ text: p.text, section: p.section, page: p.page }))),
+    questions: tidy(paras.map(toQuestion)),
   }
 }
 

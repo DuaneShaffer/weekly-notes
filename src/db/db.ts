@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction, type StoreNames } from 'idb'
 import type { Answer, Project, Question, Session } from './types'
+import { notifyDataChange } from '../lib/events'
 
 export const DB_NAME = 'weekly-notes'
 const DB_VERSION = 2
@@ -84,19 +85,26 @@ export async function withReconnect<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+export function read<T>(work: (db: DB) => Promise<T>): Promise<T> {
+  return withReconnect(async () => work(await getDB()))
+}
+
 /**
- * Runs `body` in one transaction and resolves once it commits. Awaiting the
- * body and the commit together means a failed request can't also surface as
- * an unhandled rejection of the transaction.
+ * Runs `body` in one transaction and resolves once it commits; a committed
+ * write tells every open screen to reload. Awaiting the body and the commit
+ * together means a failed request can't also surface as an unhandled
+ * rejection of the transaction.
  */
-export function runTx<Names extends ArrayLike<StoreNames<NotesDB>>, Mode extends IDBTransactionMode, T>(
+export async function runTx<Names extends ArrayLike<StoreNames<NotesDB>>, Mode extends IDBTransactionMode, T>(
   stores: Names,
   mode: Mode,
   body: (tx: IDBPTransaction<NotesDB, Names, Mode>) => Promise<T>,
 ): Promise<T> {
-  return withReconnect(async () => {
+  const result = await withReconnect(async () => {
     const tx = (await getDB()).transaction(stores, mode)
     const [result] = await Promise.all([body(tx), tx.done])
     return result
   })
+  if (mode === 'readwrite') notifyDataChange()
+  return result
 }

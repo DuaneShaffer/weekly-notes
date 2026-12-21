@@ -1,6 +1,7 @@
 import type { Answer, AppData, Project, Question, Session } from '../db/types'
+import { hasNotes } from '../db/repo'
 
-export const BACKUP_APP_ID = 'weekly-notes'
+const BACKUP_APP_ID = 'weekly-notes'
 export const BACKUP_FORMAT_VERSION = 1
 
 export interface BackupFile {
@@ -127,22 +128,18 @@ function withProjectDefaults(value: unknown): unknown {
   )
 }
 
+const fail = (error: string): ValidationResult => ({ ok: false, errors: [error] })
+
 export function validateBackup(input: unknown): ValidationResult {
-  if (typeof input !== 'object' || input === null) {
-    return { ok: false, errors: ['The file is not a Weekly Notes backup.'] }
-  }
-  const file = input as Record<string, unknown>
-  if (file.app !== BACKUP_APP_ID) return { ok: false, errors: ['The file is not a Weekly Notes backup.'] }
+  const file = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  if (file.app !== BACKUP_APP_ID) return fail('The file is not a Weekly Notes backup.')
   if (typeof file.formatVersion !== 'number' || !Number.isInteger(file.formatVersion) || file.formatVersion < 1) {
-    return { ok: false, errors: ['The backup has no valid format version.'] }
+    return fail('The backup has no valid format version.')
   }
   if (file.formatVersion > BACKUP_FORMAT_VERSION) {
-    return {
-      ok: false,
-      errors: [`This backup was made by a newer version of the app (format ${file.formatVersion}). Update the app, then try again.`],
-    }
+    return fail(`This backup was made by a newer version of the app (format ${file.formatVersion}). Update the app, then try again.`)
   }
-  if (typeof file.data !== 'object' || file.data === null) return { ok: false, errors: ['The backup has no data.'] }
+  if (typeof file.data !== 'object' || file.data === null) return fail('The backup has no data.')
 
   const errors: string[] = []
   const raw = file.data as Record<string, unknown>
@@ -200,16 +197,18 @@ export function parseBackupText(text: string): ValidationResult {
   try {
     json = JSON.parse(text)
   } catch {
-    return { ok: false, errors: ['The file is not valid JSON.'] }
+    return fail('The file is not valid JSON.')
   }
   return validateBackup(json)
 }
 
-export function countRecords(data: AppData) {
+export type RecordCounts = Record<keyof AppData, number>
+
+export function countRecords(data: AppData): RecordCounts {
   return {
     projects: data.projects.length,
     questions: data.questions.length,
     sessions: data.sessions.length,
-    answers: data.answers.filter((a) => a.notes.trim()).length,
+    answers: data.answers.filter(hasNotes).length,
   }
 }

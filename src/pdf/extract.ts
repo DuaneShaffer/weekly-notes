@@ -4,8 +4,6 @@ import { linesFromItems, type PositionedText, type TextLine } from './lines'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-export class PdfReadError extends Error {}
-
 export async function extractPdfLines(data: ArrayBuffer): Promise<TextLine[]> {
   const task = pdfjs.getDocument({ data: new Uint8Array(data) })
   let doc: pdfjs.PDFDocumentProxy
@@ -14,9 +12,9 @@ export async function extractPdfLines(data: ArrayBuffer): Promise<TextLine[]> {
   } catch (error) {
     await task.destroy()
     if (error instanceof Error && error.name === 'PasswordException') {
-      throw new PdfReadError('This PDF is password-protected. Remove the password, then import it again.')
+      throw new Error('This PDF is password-protected. Remove the password, then import it again.')
     }
-    throw new PdfReadError('This file could not be read as a PDF.')
+    throw new Error('This file could not be read as a PDF.')
   }
   try {
     const lines: TextLine[] = []

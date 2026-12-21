@@ -6,7 +6,7 @@ import { LeaveSheet } from '../components/LeaveSheet'
 import { LoadError, Loading, NotFound } from '../components/States'
 import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
-import { getProject, listQuestions, saveQuestions } from '../db/repo'
+import { getProject, listQuestions, saveQuestions, splitArchived } from '../db/repo'
 import type { Project, Question } from '../db/types'
 import { termsFor } from '../lib/terms'
 import { errorText } from '../lib/errors'
@@ -32,11 +32,12 @@ export function QuestionsEditorPage() {
     let cancelled = false
     Promise.all([getProject(projectId), listQuestions(projectId, { includeArchived: true })]).then(([p, questions]) => {
       if (cancelled) return
-      const drafts = questions.filter((q) => !q.archived).map(toDraft)
+      const { active, archived } = splitArchived(questions)
+      const drafts = active.map(toDraft)
       setProject(p ?? null)
       setOriginal(drafts)
       setItems(drafts)
-      setArchived(questions.filter((q) => q.archived))
+      setArchived(archived)
     }, setError)
     return () => {
       cancelled = true
@@ -89,11 +90,8 @@ export function QuestionsEditorPage() {
         }
       />
       <main className="content stack">
-        <p className="muted small" style={{ margin: '0 4px' }}>
-          {project.kind === 'people'
-            ? 'Add, rename and reorder people. Removing someone keeps their earlier notes, and you can bring them back later.'
-            : 'Edit wording, sections and order. Removing a question that already has answers keeps those answers in its history.'}{' '}
-          {project.kind !== 'people' && <Link to={`/projects/${project.id}/import`}>Import from PDF</Link>}
+        <p className="muted small inset">
+          {terms.editorHint} {terms.canImport && <Link to={`/projects/${project.id}/import`}>Import from PDF</Link>}
         </p>
         {items.length > 0 && <QuestionDraftList items={items} onChange={setItems} mode="edit" terms={terms} />}
         <button type="button" className="button block" onClick={add}>
@@ -111,7 +109,7 @@ export function QuestionsEditorPage() {
             </div>
             <ul className="list">
               {restorable.map((q) => (
-                <li key={q.id} className="row" style={{ cursor: 'default' }}>
+                <li key={q.id} className="row static">
                   <span className="row-main clamp-2">{q.text}</span>
                   <button type="button" className="link-button" onClick={() => setItems([...items, toDraft(q)])}>
                     Bring back

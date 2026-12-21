@@ -65,7 +65,7 @@ describe('projects and questions', () => {
     await repo.saveAnswer(keepSession.id, keepQ.id, 'y')
 
     await repo.deleteProject(drop.id)
-    expect((await repo.listProjects()).map((p) => p.name)).toEqual(['Keep'])
+    expect((await repo.getOverview(0)).projects.map((o) => o.project.name)).toEqual(['Keep'])
     expect(await repo.getSession(dropSession.id)).toBeUndefined()
     expect(await repo.getQuestionHistory(dropQ.id)).toEqual([])
     expect(await repo.getQuestionHistory(keepQ.id)).toHaveLength(1)
@@ -105,7 +105,7 @@ describe('sessions and answers', () => {
     await repo.saveAnswer(session.id, q.id, 'something')
     await repo.saveAnswer(session.id, q.id, '')
     expect(await repo.getQuestionHistory(q.id)).toEqual([])
-    const [summary] = await repo.listRecentSessions(5)
+    const [summary] = (await repo.getOverview(5)).recent
     expect(summary.answered).toBe(0)
     expect(summary.total).toBe(1)
   })
@@ -121,5 +121,19 @@ describe('sessions and answers', () => {
     await repo.deleteSession(a.id)
     expect((await repo.getQuestionHistory(q.id)).map((h) => h.answer.notes)).toEqual(['b'])
     expect((await repo.listSessions(project.id)).map((s) => s.id)).toEqual([b.id])
+  })
+})
+
+describe('cleared notes', () => {
+  it('deletes the answer, so a question with no remaining notes is deleted rather than archived', async () => {
+    const project = await repo.createProject({ name: 'P' })
+    await repo.saveQuestions(project.id, [{ text: 'Only', section: '' }])
+    const [question] = await repo.listQuestions(project.id)
+    const session = await repo.createSession(project.id, { date: '2026-12-13' })
+    await repo.saveAnswer(session.id, question.id, 'draft')
+    await repo.saveAnswer(session.id, question.id, '  ')
+    expect(await repo.getAnswer(session.id, question.id)).toBeUndefined()
+    const result = await repo.saveQuestions(project.id, [])
+    expect(result).toMatchObject({ deleted: 1, archived: 0 })
   })
 })

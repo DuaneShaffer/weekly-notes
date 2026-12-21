@@ -54,4 +54,3 @@ export interface AppData {
 }
 
 export const STORE_NAMES = ['projects', 'questions', 'sessions', 'answers'] as const
-export type StoreName = (typeof STORE_NAMES)[number]

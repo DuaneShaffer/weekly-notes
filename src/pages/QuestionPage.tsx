@@ -4,19 +4,19 @@ import { HistoryList } from '../components/History'
 import { LoadError, Loading, NotFound } from '../components/States'
 import { useQuery } from '../hooks/useQuery'
 import { getProject, getQuestion, getQuestionHistory, listQuestions, listSessions } from '../db/repo'
-import { formatDate } from '../lib/dates'
+import { sessionLabel } from '../lib/dates'
 import { termsFor } from '../lib/terms'
 
 async function loadQuestion(questionId: string) {
   const question = await getQuestion(questionId)
   if (!question) return null
-  const project = await getProject(question.projectId)
-  if (!project) return null
-  const [history, sessions, questions] = await Promise.all([
+  const [project, history, sessions, questions] = await Promise.all([
+    getProject(question.projectId),
     getQuestionHistory(questionId),
-    listSessions(project.id),
-    listQuestions(project.id),
+    listSessions(question.projectId),
+    listQuestions(question.projectId),
   ])
+  if (!project) return null
   const latest = sessions.at(0)
   const position = questions.findIndex((q) => q.id === questionId)
   return { question, project, history, latest, position }
@@ -34,13 +34,12 @@ export function QuestionPage() {
   const openAnswer = latest && history.find((h) => h.session.id === latest.id)
   const earlier = history.filter((h) => h.session.id !== latest?.id)
   const terms = termsFor(project)
-  const people = project.kind === 'people'
 
   return (
     <div className="screen">
       <TopBar
         back={{ to: `/projects/${project.id}`, label: project.name }}
-        title={position < 0 ? `Removed ${terms.item}` : people ? '' : `Question ${position + 1}`}
+        title={position < 0 ? `Removed ${terms.item}` : terms.numbered ? terms.label(question.text, position) : ''}
       />
       <main className="content stack">
         <header>
@@ -58,11 +57,11 @@ export function QuestionPage() {
           <section className="panel">
             <h2>Latest session</h2>
             <p>
-              {latest.title || formatDate(latest.date, { weekday: true })}
+              {sessionLabel(latest)}
               {openAnswer ? '' : '. No notes yet.'}
             </p>
             {openAnswer && (
-              <p className="history-notes" style={{ color: 'var(--pen)', marginBottom: 14 }}>
+              <p className="history-notes pen">
                 {openAnswer.answer.notes}
               </p>
             )}

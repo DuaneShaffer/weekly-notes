@@ -1,17 +1,14 @@
 import { useEffect, useState, type DependencyList } from 'react'
 import { onDataChange } from '../lib/events'
-import { withReconnect } from '../db/db'
+import { savesSettled } from './useAutosave'
 
-export interface QueryState<T> {
+interface QueryState<T> {
   data: T | undefined
   error: unknown
-  loading: boolean
 }
 
-interface Loaded<T> {
+interface Loaded<T> extends QueryState<T> {
   deps: DependencyList
-  data: T | undefined
-  error: unknown
 }
 
 function sameDeps(a: DependencyList, b: DependencyList): boolean {
@@ -19,25 +16,32 @@ function sameDeps(a: DependencyList, b: DependencyList): boolean {
 }
 
 /**
- * Runs an IndexedDB read and re-runs it whenever the app writes data. Data
- * loaded for other deps (an earlier route, say) is never returned, so a
- * screen can't show one record's data under another record's ID.
+ * Runs an IndexedDB read once pending autosaves land, and again whenever the
+ * app writes data unless `reloadOnChange` is false. Data loaded for other deps
+ * (an earlier route, say) is never returned, so a screen can't show one
+ * record's data under another record's ID.
  */
-export function useQuery<T>(load: () => Promise<T>, deps: DependencyList): QueryState<T> {
+export function useQuery<T>(
+  load: () => Promise<T>,
+  deps: DependencyList,
+  { reloadOnChange = true }: { reloadOnChange?: boolean } = {},
+): QueryState<T> {
   const [loaded, setLoaded] = useState<Loaded<T> | null>(null)
   const [version, setVersion] = useState(0)
 
-  useEffect(() => onDataChange(() => setVersion((v) => v + 1)), [])
+  useEffect(() => (reloadOnChange ? onDataChange(() => setVersion((v) => v + 1)) : undefined), [reloadOnChange])
 
   useEffect(() => {
     let cancelled = false
     const forDeps = deps
-    withReconnect(load).then(
-      (data) => !cancelled && setLoaded({ deps: forDeps, data, error: undefined }),
-      (error) =>
-        !cancelled &&
-        setLoaded((prev) => ({ deps: forDeps, data: prev && sameDeps(prev.deps, forDeps) ? prev.data : undefined, error })),
-    )
+    savesSettled()
+      .then(load)
+      .then(
+        (data) => !cancelled && setLoaded({ deps: forDeps, data, error: undefined }),
+        (error) =>
+          !cancelled &&
+          setLoaded((prev) => ({ deps: forDeps, data: prev && sameDeps(prev.deps, forDeps) ? prev.data : undefined, error })),
+      )
     return () => {
       cancelled = true
     }
@@ -45,5 +49,5 @@ export function useQuery<T>(load: () => Promise<T>, deps: DependencyList): Query
   }, [...deps, version])
 
   const current = loaded && sameDeps(loaded.deps, deps) ? loaded : null
-  return { data: current?.data, error: current?.error, loading: !current }
+  return { data: current?.data, error: current?.error }
 }

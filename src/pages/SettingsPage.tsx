@@ -1,26 +1,39 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useState } from 'react'
 import { TopBar } from '../components/TopBar'
 import { ConfirmSheet, Sheet } from '../components/Sheet'
+import { FileButton } from '../components/FileButton'
+import { ErrorCallout } from '../components/States'
 import { useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { exportTo, getLastExportAt } from '../backup/backup'
 import { backupTargets, type BackupTarget } from '../backup/targets'
-import { countRecords, parseBackupText, type BackupFile } from '../backup/format'
-import { getSnapshot, isEmpty, mergeData, readAllData, replaceAllData, undoLastRestore } from '../backup/store'
-import { daysSince, formatTimestamp } from '../lib/dates'
+import { countRecords, parseBackupText, type BackupFile, type RecordCounts } from '../backup/format'
+import {
+  countStoredRecords,
+  getSnapshotTakenAt,
+  isEmpty,
+  mergeData,
+  replaceAllData,
+  undoLastRestore,
+} from '../backup/store'
+import { formatDaysAgo, formatTimestamp } from '../lib/dates'
 import { isStandalone, requestPersistentStorage } from '../lib/platform'
 import { errorText } from '../lib/errors'
 
 const REPO_URL = 'https://github.com/DuaneShaffer/weekly-notes'
 
 async function loadSettings() {
-  const [lastExportAt, snapshot, data] = await Promise.all([getLastExportAt(), getSnapshot(), readAllData()])
-  const persisted = (await navigator.storage?.persisted?.()) ?? false
-  const estimate = await navigator.storage?.estimate?.().catch(() => undefined)
-  return { lastExportAt, snapshot, counts: countRecords(data), empty: isEmpty(data), persisted, usage: estimate?.usage }
+  const [lastExportAt, snapshotTakenAt, counts, persisted, estimate] = await Promise.all([
+    getLastExportAt(),
+    getSnapshotTakenAt(),
+    countStoredRecords(),
+    navigator.storage?.persisted?.() ?? false,
+    navigator.storage?.estimate?.().catch(() => undefined),
+  ])
+  return { lastExportAt, snapshotTakenAt, counts, empty: isEmpty(counts), persisted, usage: estimate?.usage }
 }
 
-function Counts({ counts }: { counts: ReturnType<typeof countRecords> }) {
+function Counts({ counts }: { counts: RecordCounts }) {
   return (
     <dl className="meta-grid">
       <dt>Projects</dt>
@@ -43,7 +56,7 @@ function formatBytes(bytes: number) {
 export function SettingsPage() {
   const toast = useToast()
   const { data } = useQuery(loadSettings, [])
-  const fileInput = useRef<HTMLInputElement>(null)
+  const installed = isStandalone()
   const [busy, setBusy] = useState(false)
   const [exportError, setExportError] = useState('')
   const [importErrors, setImportErrors] = useState<string[]>([])
@@ -63,10 +76,7 @@ export function SettingsPage() {
     }
   }
 
-  async function onFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  async function onFile(file: File) {
     setImportErrors([])
     const result = parseBackupText(await file.text())
     if (!result.ok) {
@@ -87,13 +97,11 @@ export function SettingsPage() {
         const result = await mergeData(pending.backup.data)
         toast(`Merged: ${result.added} added, ${result.updated} updated`)
       }
-      setPending(null)
-      setConfirmReplace(false)
     } catch (e) {
       setImportErrors([errorText(e, 'The backup could not be restored. Nothing was changed.')])
+    } finally {
       setPending(null)
       setConfirmReplace(false)
-    } finally {
       setBusy(false)
     }
   }
@@ -122,7 +130,7 @@ export function SettingsPage() {
           <h2>Back up</h2>
           <p>
             {data?.lastExportAt
-              ? `Last backup ${formatTimestamp(data.lastExportAt)} (${daysSince(data.lastExportAt) === 0 ? 'today' : `${daysSince(data.lastExportAt)} days ago`}).`
+              ? `Last backup ${formatTimestamp(data.lastExportAt)} (${formatDaysAgo(data.lastExportAt)}).`
               : 'No backup has been exported from this device yet.'}{' '}
             The file holds every project, question, session and answer.
           </p>
@@ -137,28 +145,20 @@ export function SettingsPage() {
             </button>
           ))}
           {exportError && (
-            <div className="callout warning" role="alert" style={{ marginTop: 12 }}>
+            <ErrorCallout>
               <p>{exportError}</p>
-            </div>
+            </ErrorCallout>
           )}
         </section>
 
         <section className="panel">
           <h2>Restore</h2>
           <p>Open a backup file to merge it with this device’s notes or replace them. You can undo a restore.</p>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json,.json"
-            className="visually-hidden"
-            onChange={onFile}
-            aria-label="Backup file"
-          />
-          <button type="button" className="button block" onClick={() => fileInput.current?.click()}>
+          <FileButton accept="application/json,.json" label="Backup file" onFile={onFile}>
             Choose backup file
-          </button>
+          </FileButton>
           {importErrors.length > 0 && (
-            <div className="callout warning" role="alert" style={{ marginTop: 12 }}>
+            <ErrorCallout>
               <p>
                 <strong>This file can’t be restored.</strong> Nothing was changed.
               </p>
@@ -167,11 +167,11 @@ export function SettingsPage() {
                   <li key={e}>{e}</li>
                 ))}
               </ul>
-            </div>
+            </ErrorCallout>
           )}
-          {data?.snapshot && (
+          {data?.snapshotTakenAt && (
             <button type="button" className="button block plain" onClick={() => setConfirmUndo(true)}>
-              Undo restore from {formatTimestamp(data.snapshot.takenAt)}
+              Undo restore from {formatTimestamp(data.snapshotTakenAt)}
             </button>
           )}
         </section>
@@ -183,16 +183,16 @@ export function SettingsPage() {
             {data?.usage !== undefined ? ` The app is using about ${formatBytes(data.usage)}.` : ''}
           </p>
           {data && <Counts counts={data.counts} />}
-          {isStandalone() && (
-            <p className="muted small" style={{ marginTop: 14 }}>
+          {installed && (
+            <p className="muted small">
               Removing Weekly Notes from your Home Screen deletes its notes. Export a backup first.
             </p>
           )}
           {data && !data.persisted && (
             <>
-              <p className="muted small" style={{ marginTop: 14 }}>
+              <p className="muted small">
                 The browser may clear data from sites you haven’t used in a while.{' '}
-                {isStandalone() ? '' : 'Installing the app to your Home Screen protects it. '}
+                {installed ? '' : 'Installing the app to your Home Screen protects it. '}
                 You can also ask the browser to keep it.
               </p>
               <button type="button" className="button block" onClick={keepData}>
@@ -210,7 +210,7 @@ export function SettingsPage() {
               {__APP_VERSION__} ({__BUILD_DATE__})
             </dd>
             <dt>Mode</dt>
-            <dd>{isStandalone() ? 'Installed app' : 'Browser'}</dd>
+            <dd>{installed ? 'Installed app' : 'Browser'}</dd>
             <dt>Source</dt>
             <dd>
               <a href={REPO_URL} target="_blank" rel="noreferrer">
@@ -218,8 +218,8 @@ export function SettingsPage() {
               </a>
             </dd>
           </dl>
-          {!isStandalone() && (
-            <p className="muted small" style={{ marginTop: 14, marginBottom: 0 }}>
+          {!installed && (
+            <p className="muted small">
               To install on iPhone, open this page in Safari, tap Share, then Add to Home Screen.
             </p>
           )}
@@ -245,7 +245,7 @@ export function SettingsPage() {
                   <button type="button" className="button primary block" disabled={busy} onClick={() => restore('merge')}>
                     Merge with this device
                   </button>
-                  <p className="muted small" style={{ margin: '-4px 4px 4px' }}>
+                  <p className="muted small sheet-note">
                     Adds what’s missing. Where both have the same item, the newer edit wins.
                   </p>
                   <button type="button" className="button danger block" disabled={busy} onClick={() => setConfirmReplace(true)}>

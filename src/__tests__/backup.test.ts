@@ -71,11 +71,11 @@ describe('restore', () => {
     const before = await readAllData()
 
     await replaceAllData(backup)
-    expect((await repo.listProjects()).map((p) => p.name)).toEqual(['Alpha'])
+    expect((await repo.getOverview(0)).projects.map((o) => o.project.name)).toEqual(['Alpha'])
     expect((await getSnapshot())?.data).toEqual(before)
 
     await undoLastRestore()
-    expect((await repo.listProjects()).map((p) => p.name)).toEqual(['Beta'])
+    expect((await repo.getOverview(0)).projects.map((o) => o.project.name)).toEqual(['Beta'])
     expect(await getSnapshot()).toBeUndefined()
   })
 
@@ -91,7 +91,7 @@ describe('restore', () => {
     const result = await mergeData(incoming)
 
     expect(result.added).toBe(1)
-    expect((await repo.listProjects()).map((p) => p.name)).toEqual(['Alpha', 'From backup', 'Local only'])
+    expect((await repo.getOverview(0)).projects.map((o) => o.project.name)).toEqual(['Alpha', 'From backup', 'Local only'])
     expect((await repo.getSessionAnswers(session.id)).get(question.id)?.notes).toBe('newer local notes')
   })
 

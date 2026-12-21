@@ -22,6 +22,7 @@
   --notes-lh: 28px;
   --radius: 12px;
   --tap: 48px;
+  --tap-min: 44px;
   --bottom-inset: 0px;
   --safe-top: env(safe-area-inset-top);
   --safe-bottom: env(safe-area-inset-bottom);
@@ -121,6 +122,10 @@ a {
   top: 0;
   z-index: 10;
   padding-top: var(--safe-top);
+}
+
+.topbar,
+.bottom-bar {
   background: var(--bar);
   -webkit-backdrop-filter: saturate(1.6) blur(16px);
   backdrop-filter: saturate(1.6) blur(16px);
@@ -163,8 +168,8 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: var(--tap-min);
+  min-width: var(--tap-min);
   padding: 0 10px;
   border: 0;
   background: none;
@@ -244,8 +249,7 @@ a {
   font-weight: 400;
 }
 
-.section-heading a,
-.section-heading button {
+.section-heading a {
   font-size: 15px;
   display: inline-flex;
   align-items: center;
@@ -407,18 +411,18 @@ a {
   flex: 1;
 }
 
+.button-row > .fixed {
+  flex: 0 0 auto;
+}
+
 .link-button {
   border: 0;
   background: none;
   padding: 6px 4px;
-  min-height: 44px;
+  min-height: var(--tap-min);
   color: var(--pen);
   cursor: pointer;
   font-size: 15px;
-}
-
-.link-button.danger {
-  color: var(--danger);
 }
 
 /* Forms */
@@ -429,6 +433,25 @@ a {
 
 .field + .field {
   margin-top: 16px;
+}
+
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+fieldset.list > legend {
+  padding: 0 4px 6px;
+}
+
+form > .callout {
+  margin-top: 16px;
+}
+
+.form-submit {
+  margin-top: 24px;
 }
 
 .field-label {
@@ -536,8 +559,7 @@ a {
   margin: 0 4px 8px;
 }
 
-.notes-head label,
-.notes-head h2 {
+.notes-head label {
   font-size: 15px;
   font-weight: 600;
   margin: 0;
@@ -645,13 +667,12 @@ a {
 .progress-dots {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
   margin: 0 -6px;
 }
 
 .progress-dot {
   width: 34px;
-  height: 44px;
+  height: var(--tap-min);
   display: grid;
   place-items: center;
   border: 0;
@@ -713,9 +734,6 @@ a {
   position: sticky;
   bottom: 0;
   z-index: 10;
-  background: var(--bar);
-  -webkit-backdrop-filter: saturate(1.6) blur(16px);
-  backdrop-filter: saturate(1.6) blur(16px);
   padding: 10px 16px calc(10px + var(--safe-bottom));
 }
 
@@ -769,7 +787,8 @@ a {
   color: var(--muted);
 }
 
-.empty .button + .button {
+.empty .button + .button,
+.panel .button + .button {
   margin-top: 10px;
 }
 
@@ -877,9 +896,12 @@ a {
   font-family: var(--serif);
   font-size: 17px;
   min-height: 48px;
+  overflow: hidden;
+  resize: none;
 }
 
 .edit-item .input {
+  grid-column: 2;
   font-size: 16px;
   min-height: 40px;
   padding: 8px 12px;
@@ -899,8 +921,8 @@ a {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
   padding: 0 8px;
   border: 0;
   background: none;
@@ -924,7 +946,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: var(--tap-min);
   padding: 0 8px;
   font-size: 15px;
 }
@@ -943,7 +965,7 @@ a {
 
 details > summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: var(--tap-min);
   display: flex;
   align-items: center;
   color: var(--pen);
@@ -956,6 +978,10 @@ details > summary {
   align-items: flex-start;
   padding: 12px 16px;
   cursor: pointer;
+}
+
+.radio-row + .radio-row {
+  border-top: 1px solid var(--rule);
 }
 
 .radio-row input {
@@ -1021,7 +1047,7 @@ details > summary {
 }
 
 .update-banner .button {
-  min-height: 44px;
+  min-height: var(--tap-min);
   padding: 0 14px;
   font-size: 15px;
 }
@@ -1067,8 +1093,18 @@ body:has(.bottom-bar) {
   font-size: 15px;
 }
 
-.panel .button + .button {
-  margin-top: 10px;
+.panel > * + .callout,
+.panel > * + p.small {
+  margin-top: 14px;
+}
+
+.panel > :last-child {
+  margin-bottom: 0;
+}
+
+.pen,
+.panel > p.pen {
+  color: var(--pen);
 }
 
 .loading {
@@ -1088,12 +1124,6 @@ body:has(.bottom-bar) {
 
 .list .list {
   border-radius: 0;
-}
-
-.page-picker {
-  border: 0;
-  padding: 0;
-  margin: 0;
 }
 
 .chips {
@@ -1118,8 +1148,8 @@ body:has(.bottom-bar) {
 .chip span {
   display: grid;
   place-items: center;
-  min-width: 44px;
-  height: 44px;
+  min-width: var(--tap-min);
+  height: var(--tap-min);
   padding: 0 12px;
   border-radius: 22px;
   background: var(--sheet);
@@ -1145,4 +1175,29 @@ body:has(.bottom-bar) {
   font-style: italic;
   color: var(--muted);
   font-size: 16px;
+}
+
+.inset {
+  margin: 0 4px;
+}
+
+.heading-links {
+  display: flex;
+  gap: 18px;
+}
+
+.row.static {
+  cursor: default;
+}
+
+.sheet-note {
+  margin: -4px 4px 4px;
+}
+
+.progress-line + .button {
+  margin-top: 14px;
+}
+
+.session-context + .callout {
+  margin-top: 10px;
 }

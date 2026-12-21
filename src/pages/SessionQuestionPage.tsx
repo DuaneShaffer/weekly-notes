@@ -4,8 +4,8 @@ import { NotesEditor } from '../components/NotesEditor'
 import { HistoryList } from '../components/History'
 import { LoadError, Loading, NotFound } from '../components/States'
 import { useQuery } from '../hooks/useQuery'
-import { savesSettled } from '../hooks/useAutosave'
 import {
+  answeredQuestionIds,
   getAnswer,
   getProject,
   getQuestion,
@@ -21,7 +21,6 @@ import { termsFor } from '../lib/terms'
 import { formatDate } from '../lib/dates'
 
 async function loadContext(sessionId: string) {
-  await savesSettled()
   const session = await getSession(sessionId)
   if (!session) return null
   const [project, questions, answers, sessions] = await Promise.all([
@@ -31,7 +30,7 @@ async function loadContext(sessionId: string) {
     listSessions(session.projectId),
   ])
   if (!project) return null
-  const answered = new Set([...answers.values()].filter((a) => a.notes.trim()).map((a) => a.questionId))
+  const answered = answeredQuestionIds(answers.values())
   return { session, project, questions, answered, latest: sessions[0] }
 }
 
@@ -39,15 +38,15 @@ export function SessionQuestionPage() {
   const { sessionId = '', questionId = '' } = useParams()
   const navigate = useNavigate()
   const context = useQuery(() => loadContext(sessionId), [sessionId])
+  // The editor reads its stored value only when it mounts, and history excludes this session, so saves here don't change this.
   const current = useQuery(async () => {
-    await savesSettled()
     const [question, answer, history] = await Promise.all([
       getQuestion(questionId),
       getAnswer(sessionId, questionId),
       getQuestionHistory(questionId, { beforeSessionId: sessionId }),
     ])
     return question ? { question, answer, history } : null
-  }, [sessionId, questionId])
+  }, [sessionId, questionId], { reloadOnChange: false })
 
   if ((context.error && !context.data) || (current.error && !current.data)) {
     return <LoadError error={context.error ?? current.error} />
@@ -91,7 +90,7 @@ export function SessionQuestionPage() {
             {session.title ? `, ${session.title}` : ''}
           </p>
           {newerSession && (
-            <div className="callout warning" style={{ marginTop: 10 }}>
+            <div className="callout warning">
               <p>
                 This is an earlier session. Notes here are saved to {formatDate(session.date)}.{' '}
                 <Link to={`/sessions/${newerSession.id}/q/${questionId}`} replace>
@@ -108,7 +107,7 @@ export function SessionQuestionPage() {
               key={q.id}
               type="button"
               className={`progress-dot ${answered.has(q.id) ? 'done' : ''} ${q.id === question.id ? 'current' : ''}`}
-              aria-label={`${project.kind === 'people' ? q.text : `Question ${i + 1}`}${answered.has(q.id) ? ', has notes' : ''}`}
+              aria-label={`${terms.label(q.text, i)}${answered.has(q.id) ? ', has notes' : ''}`}
               aria-current={q.id === question.id ? 'step' : undefined}
               onClick={() => go(q)}
             />

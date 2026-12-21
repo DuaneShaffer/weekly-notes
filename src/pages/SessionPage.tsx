@@ -2,19 +2,29 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { ConfirmSheet, Sheet } from '../components/Sheet'
-import { Check, ChevronRight } from '../components/Icons'
+import { Check } from '../components/Icons'
+import { LinkRow } from '../components/LinkRow'
+import { QuestionList } from '../components/QuestionList'
+import { SessionFields } from '../components/SessionFields'
 import { LoadError, Loading, NotFound } from '../components/States'
 import { NotesEditor } from '../components/NotesEditor'
 import { useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
-import { savesSettled } from '../hooks/useAutosave'
-import { deleteSession, getProject, getSession, getSessionAnswers, listQuestions, updateSession } from '../db/repo'
-import { formatDate, formatTimestamp } from '../lib/dates'
-import { groupBySection } from '../lib/sections'
+import {
+  answeredQuestionIds,
+  deleteSession,
+  getProject,
+  getSession,
+  getSessionAnswers,
+  listQuestions,
+  splitArchived,
+  updateSession,
+} from '../db/repo'
+import { formatDate, formatTimestamp, sessionLabel } from '../lib/dates'
+import { nowIso } from '../lib/ids'
 import { termsFor } from '../lib/terms'
 
 async function loadSession(sessionId: string) {
-  await savesSettled()
   const session = await getSession(sessionId)
   if (!session) return null
   const [project, all, answers] = await Promise.all([
@@ -23,10 +33,9 @@ async function loadSession(sessionId: string) {
     getSessionAnswers(sessionId),
   ])
   if (!project) return null
-  const answered = new Set([...answers.values()].filter((a) => a.notes.trim()).map((a) => a.questionId))
-  const questions = all.filter((q) => !q.archived)
-  const removed = all.filter((q) => q.archived && answered.has(q.id))
-  return { session, project, questions, removed, answers, answered }
+  const answered = answeredQuestionIds(answers.values())
+  const { active: questions, archived } = splitArchived(all)
+  return { session, project, questions, removed: archived.filter((q) => answered.has(q.id)), answers, answered }
 }
 
 export function SessionPage() {
@@ -45,7 +54,7 @@ export function SessionPage() {
 
   const { session, project, questions, removed, answers, answered } = data
   const answeredCount = questions.filter((q) => answered.has(q.id)).length
-  const nextQuestion = questions.find((q) => !answered.has(q.id)) ?? questions[0]
+  const nextQuestion = questions.find((q) => !answered.has(q.id))
   const terms = termsFor(project)
   const percent = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0
 
@@ -64,7 +73,7 @@ export function SessionPage() {
 
   async function toggleFinished() {
     const finishing = !session.finishedAt
-    await updateSession(session.id, { finishedAt: finishing ? new Date().toISOString() : null })
+    await updateSession(session.id, { finishedAt: finishing ? nowIso() : null })
     if (finishing) {
       toast('Session finished')
       navigate(`/projects/${project.id}`)
@@ -89,7 +98,7 @@ export function SessionPage() {
       />
       <main className="content stack">
         <header>
-          <h1 className="page-title">{session.title || formatDate(session.date, { weekday: true })}</h1>
+          <h1 className="page-title">{sessionLabel(session)}</h1>
           <p className="subtitle">
             {session.title ? `${formatDate(session.date, { weekday: true })}. ` : ''}
             {session.finishedAt ? `Finished ${formatTimestamp(session.finishedAt)}.` : 'In progress.'}
@@ -98,24 +107,19 @@ export function SessionPage() {
 
         <div>
           <div className="progress-line">
-            <span>
-              {terms.progress(answeredCount, questions.length)}
-            </span>
+            <span>{terms.progress(answeredCount, questions.length)}</span>
             <span className="progress-bar" role="presentation">
               <span style={{ width: `${percent}%` }} />
             </span>
           </div>
-          {nextQuestion && (
+          {questions.length > 0 && (
             <Link
               className="button primary block"
-              style={{ marginTop: 14 }}
-              to={`/sessions/${session.id}/q/${nextQuestion.id}`}
+              to={`/sessions/${session.id}/q/${(nextQuestion ?? questions[0]).id}`}
             >
-              {answeredCount === 0
-                ? `Start with ${project.kind === 'people' ? nextQuestion.text : 'question 1'}`
-                : answeredCount < questions.length
-                  ? `Continue with ${project.kind === 'people' ? nextQuestion.text : `question ${questions.indexOf(nextQuestion) + 1}`}`
-                  : 'Review notes'}
+              {nextQuestion
+                ? `${answeredCount ? 'Continue' : 'Start'} with ${terms.label(nextQuestion.text, questions.indexOf(nextQuestion))}`
+                : 'Review notes'}
             </Link>
           )}
         </div>
@@ -124,36 +128,23 @@ export function SessionPage() {
           <div className="section-heading">
             <h2>{terms.Items}</h2>
           </div>
-          <ul className="list">
-            {groupBySection(questions).map((group) => (
-              <li key={group.key}>
-                {group.section && <div className="list-group-label">{group.section}</div>}
-                <ul className="list">
-                  {group.items.map(({ item: q, index }) => {
-                    const notes = answers.get(q.id)?.notes.trim()
-                    return (
-                      <li key={q.id}>
-                        <Link className="row" to={`/sessions/${session.id}/q/${q.id}`}>
-                          <span className="q-number">{index + 1}</span>
-                          <span className="row-main">
-                            <span className="clamp-2">{q.text}</span>
-                            {notes && <span className="row-meta clamp-2" style={{ color: 'var(--pen)' }}>{notes}</span>}
-                          </span>
-                          <span className={`status-mark ${notes ? 'done' : ''}`}>
-                            {notes ? <Check /> : null}
-                            <span className="visually-hidden">{notes ? 'Has notes' : 'No notes yet'}</span>
-                          </span>
-                          <span className="row-chevron">
-                            <ChevronRight />
-                          </span>
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          <QuestionList questions={questions} to={(q) => `/sessions/${session.id}/q/${q.id}`}>
+            {(q) => {
+              const notes = answers.get(q.id)?.notes.trim()
+              return (
+                <>
+                  <span className="row-main">
+                    <span className="clamp-2">{q.text}</span>
+                    {notes && <span className="row-meta pen clamp-2">{notes}</span>}
+                  </span>
+                  <span className={`status-mark ${notes ? 'done' : ''}`}>
+                    {notes ? <Check /> : null}
+                    <span className="visually-hidden">{notes ? 'Has notes' : 'No notes yet'}</span>
+                  </span>
+                </>
+              )
+            }}
+          </QuestionList>
         </section>
 
         {removed.length > 0 && (
@@ -164,17 +155,12 @@ export function SessionPage() {
             <ul className="list">
               {removed.map((q) => (
                 <li key={q.id}>
-                  <Link className="row" to={`/sessions/${session.id}/q/${q.id}`}>
+                  <LinkRow to={`/sessions/${session.id}/q/${q.id}`}>
                     <span className="row-main">
                       <span className="clamp-2">{q.text}</span>
-                      <span className="row-meta clamp-2" style={{ color: 'var(--pen)' }}>
-                        {answers.get(q.id)?.notes}
-                      </span>
+                      <span className="row-meta pen clamp-2">{answers.get(q.id)?.notes}</span>
                     </span>
-                    <span className="row-chevron">
-                      <ChevronRight />
-                    </span>
-                  </Link>
+                  </LinkRow>
                 </li>
               ))}
             </ul>
@@ -198,14 +184,7 @@ export function SessionPage() {
       <Sheet open={editOpen} onClose={() => setEditOpen(false)} label="Edit session">
         <form onSubmit={saveDetails}>
           <h2>Edit session</h2>
-          <label className="field">
-            <span className="field-label">Date</span>
-            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-          </label>
-          <label className="field">
-            <span className="field-label">Title</span>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional" />
-          </label>
+          <SessionFields date={date} title={title} onDate={setDate} onTitle={setTitle} />
           <div className="sheet-actions">
             <button type="submit" className="button primary block" disabled={!date}>
               Save details
@@ -230,7 +209,9 @@ export function SessionPage() {
       <ConfirmSheet
         open={deleteOpen}
         title="Delete this session?"
-        message={<p>This deletes the notes for {terms.count(answeredCount)} recorded in this session. It can’t be undone.</p>}
+        message={
+          <p>This deletes the notes for {terms.count(answeredCount)} recorded in this session. It can’t be undone.</p>
+        }
         confirmLabel="Delete session"
         danger
         onConfirm={remove}

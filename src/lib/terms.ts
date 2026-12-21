@@ -6,6 +6,13 @@ export interface Terms {
   Item: string
   Items: string
   addItem: string
+  /** How an item is named in navigation: people by name, questions by number. */
+  label: (text: string, index: number) => string
+  namePlaceholder: string
+  groupLabel: string
+  editorHint: string
+  canImport: boolean
+  numbered: boolean
   count: (n: number) => string
   progress: (done: number, total: number) => string
   notesLabel: string
@@ -22,6 +29,13 @@ const QUESTIONS: Terms = {
   Item: 'Question',
   Items: 'Questions',
   addItem: 'Add question',
+  label: (_text, index) => `Question ${index + 1}`,
+  namePlaceholder: 'Question',
+  groupLabel: 'Section',
+  editorHint:
+    'Edit wording, sections and order. Removing a question that already has answers keeps those answers in its history.',
+  canImport: true,
+  numbered: true,
   count: (n) => `${n} question${n === 1 ? '' : 's'}`,
   progress: (done, total) => `${done} of ${total} answered`,
   notesLabel: 'This session’s notes',
@@ -38,6 +52,12 @@ const PEOPLE: Terms = {
   Item: 'Person',
   Items: 'People',
   addItem: 'Add person',
+  label: (text) => text,
+  namePlaceholder: 'Name',
+  groupLabel: 'Group',
+  editorHint: 'Add, rename and reorder people. Removing someone keeps their earlier notes, and you can bring them back later.',
+  canImport: false,
+  numbered: false,
   count: (n) => `${n} ${n === 1 ? 'person' : 'people'}`,
   progress: (done, total) => `${done} of ${total} people`,
   notesLabel: 'Prayers & praises',
@@ -49,11 +69,11 @@ const PEOPLE: Terms = {
 }
 
 export function termsFor(project: Pick<Project, 'kind' | 'notesLabel'>): Terms {
-  const base = project.kind === 'people' ? PEOPLE : QUESTIONS
-  const label = project.notesLabel?.trim()
+  const base = termsForKind(project.kind)
+  const label = project.notesLabel.trim()
   return label ? { ...base, notesLabel: label } : base
 }
 
-export function defaultNotesLabel(kind: ProjectKind): string {
-  return (kind === 'people' ? PEOPLE : QUESTIONS).notesLabel
+export function termsForKind(kind: ProjectKind): Terms {
+  return kind === 'people' ? PEOPLE : QUESTIONS
 }

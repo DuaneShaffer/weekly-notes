@@ -14,7 +14,6 @@ export async function savesSettled(): Promise<void> {
   await Promise.all([...inFlight])
 }
 
-/** Saves every editor's pending changes; used before the app reloads itself. */
 export async function flushAllAutosaves(): Promise<void> {
   await Promise.all([...activeFlushes].map((flush) => flush()))
 }

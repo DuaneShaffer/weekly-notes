@@ -1,13 +1,14 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { QuestionDraftList, draftKey, type DraftItem } from '../components/QuestionDraftList'
 import { LeaveSheet } from '../components/LeaveSheet'
-import { LoadError, Loading, NotFound } from '../components/States'
+import { FileButton } from '../components/FileButton'
+import { ErrorCallout, LoadError, Loading, NotFound } from '../components/States'
 import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { useUnsavedGuard } from '../hooks/useUnsavedGuard'
-import { getProject, listQuestions, saveQuestions } from '../db/repo'
+import { getProject, listQuestions, saveQuestions, splitArchived } from '../db/repo'
 import { planImport } from '../lib/matching'
 import { linesFromPlainText, type TextLine } from '../pdf/lines'
 import { termsFor } from '../lib/terms'
@@ -18,7 +19,7 @@ type Step =
   | { kind: 'choose'; error?: string }
   | { kind: 'reading'; fileName: string }
   | { kind: 'paste' }
-  | { kind: 'review'; source: string; strategy: ParseStrategy; lines: TextLine[]; pageCount: number; pages: number[] }
+  | { kind: 'review'; fileName: string; strategy: ParseStrategy; lines: TextLine[]; pages: number[] }
 
 const STRATEGY_NOTES: Record<ParseStrategy, string> = {
   numbered: 'Questions were found by their numbering.',
@@ -39,7 +40,6 @@ export function ImportPage() {
   const [pasted, setPasted] = useState('')
   const [mode, setMode] = useState<'append' | 'replace'>('append')
   const [saving, setSaving] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
 
   const included = items.filter((i) => i.include && i.text.trim())
   const blocker = useUnsavedGuard(step.kind === 'review' && items.length > 0 && !saving)
@@ -48,44 +48,40 @@ export function ImportPage() {
   if (data === undefined) return <Loading />
   if (data === null) return <NotFound what="Project" />
   const { project, questions } = data
-  const existing = questions.filter((q) => !q.archived).length
-  const source = step.kind === 'review' && step.source !== 'Pasted text' ? step.source : ''
+  const existing = splitArchived(questions).active.length
+  const sourcePdf = step.kind === 'review' ? step.fileName : ''
+  const pageCount = step.kind === 'review' ? Math.max(1, ...step.lines.map((l) => l.page)) : 0
   const terms = termsFor(project)
   const plan = planImport(
     questions,
-    included.map((i) => ({ text: i.text, section: i.section, sourcePdf: source })),
+    included.map((i) => ({ text: i.text, section: i.section, sourcePdf })),
     mode,
   )
   const toSave = plan.matched + plan.added
 
-  function review(lines: TextLine[], source: string, pages?: number[]) {
-    const pageCount = Math.max(1, ...lines.map((l) => l.page))
-    const selected = pages ?? Array.from({ length: pageCount }, (_, i) => i + 1)
+  /** `fileName` is empty for pasted text. With no `pages`, every page is used. */
+  function review(lines: TextLine[], fileName: string, pages?: number[]) {
+    const selected = pages ?? [...new Set(lines.map((l) => l.page))].sort((a, b) => a - b)
     const result = parseQuestions(lines.filter((l) => selected.includes(l.page)))
     const includeByDefault = result.strategy !== 'paragraphs'
     setItems(
-      result.questions.map((q) => ({
-        key: draftKey(),
-        text: q.text,
-        section: q.section,
-        include: includeByDefault,
-        page: q.page,
-      })),
+      result.questions.map((q) => ({ key: draftKey(), text: q.text, section: q.section, include: includeByDefault })),
     )
-    setStep({ kind: 'review', source, strategy: result.strategy, lines, pageCount, pages: selected })
-    if (!pages) window.scrollTo(0, 0)
+    setStep({ kind: 'review', fileName, strategy: result.strategy, lines, pages: selected })
+  }
+
+  function startReview(lines: TextLine[], fileName: string) {
+    review(lines, fileName)
+    window.scrollTo(0, 0)
   }
 
   function togglePage(page: number) {
     if (step.kind !== 'review') return
     const pages = step.pages.includes(page) ? step.pages.filter((p) => p !== page) : [...step.pages, page].sort((a, b) => a - b)
-    review(step.lines, step.source, pages)
+    review(step.lines, step.fileName, pages)
   }
 
-  async function onFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  async function onFile(file: File) {
     setStep({ kind: 'reading', fileName: file.name })
     try {
       const { extractPdfLines } = await import('../pdf/extract')
@@ -98,7 +94,7 @@ export function ImportPage() {
         })
         return
       }
-      review(lines, file.name)
+      startReview(lines, file.name)
     } catch (e) {
       setStep({ kind: 'choose', error: errorText(e, 'The PDF could not be read.') })
     }
@@ -116,7 +112,6 @@ export function ImportPage() {
     }
   }
 
-
   const back = { to: `/projects/${project.id}`, label: project.name }
 
   return (
@@ -131,25 +126,17 @@ export function ImportPage() {
                 The PDF is read on this device and is not stored or uploaded. You’ll review the questions before they’re
                 added.
               </p>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="application/pdf,.pdf"
-                className="visually-hidden"
-                onChange={onFile}
-                aria-label="PDF file"
-              />
-              <button type="button" className="button primary block" onClick={() => fileInput.current?.click()}>
+              <FileButton accept="application/pdf,.pdf" label="PDF file" className="button primary block" onFile={onFile}>
                 Choose PDF
-              </button>
+              </FileButton>
               <button type="button" className="button block" onClick={() => setStep({ kind: 'paste' })}>
                 Paste text instead
               </button>
             </div>
             {step.error && (
-              <div className="callout warning" role="alert">
+              <ErrorCallout>
                 <p>{step.error}</p>
-              </div>
+              </ErrorCallout>
             )}
           </>
         )}
@@ -178,7 +165,7 @@ export function ImportPage() {
                 type="button"
                 className="button primary"
                 disabled={!pasted.trim()}
-                onClick={() => review(linesFromPlainText(pasted), 'Pasted text')}
+                onClick={() => startReview(linesFromPlainText(pasted), '')}
               >
                 Find questions
               </button>
@@ -190,18 +177,18 @@ export function ImportPage() {
           <>
             <header>
               <h1 className="page-title">
-                {items.length === 0 ? 'No questions found' : `Review ${items.length} question${items.length === 1 ? '' : 's'}`}
+                {items.length === 0 ? 'No questions found' : `Review ${terms.count(items.length)}`}
               </h1>
               <p className="subtitle">
-                From {step.source}. {STRATEGY_NOTES[step.strategy]}
+                From {step.fileName || 'pasted text'}. {STRATEGY_NOTES[step.strategy]}
               </p>
             </header>
 
-            {step.pageCount > 1 && (
-              <fieldset className="page-picker">
+            {pageCount > 1 && (
+              <fieldset>
                 <legend className="field-label">Pages to use</legend>
                 <div className="chips">
-                  {Array.from({ length: step.pageCount }, (_, i) => i + 1).map((page) => (
+                  {Array.from({ length: pageCount }, (_, i) => i + 1).map((page) => (
                     <label key={page} className="chip">
                       <input type="checkbox" checked={step.pages.includes(page)} onChange={() => togglePage(page)} />
                       <span>{page}</span>
@@ -223,19 +210,17 @@ export function ImportPage() {
               className="button block"
               onClick={() => setItems([...items, { key: draftKey(), text: '', section: '', include: true }])}
             >
-              Add question
+              {terms.addItem}
             </button>
 
             {existing > 0 && (
-              <fieldset className="list" style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="field-label" style={{ padding: '0 4px 6px' }}>
-                  This project already has {existing} questions
-                </legend>
+              <fieldset className="list">
+                <legend className="field-label">This project already has {terms.count(existing)}</legend>
                 <label className="radio-row">
                   <input type="radio" name="mode" checked={mode === 'append'} onChange={() => setMode('append')} />
                   <span>Add these after them</span>
                 </label>
-                <label className="radio-row" style={{ borderTop: '1px solid var(--rule)' }}>
+                <label className="radio-row">
                   <input type="radio" name="mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
                   <span>
                     Replace them
@@ -246,7 +231,7 @@ export function ImportPage() {
             )}
 
             {existing > 0 && (plan.matched > 0 || plan.skipped > 0) && (
-              <p className="muted small" style={{ margin: '0 4px' }}>
+              <p className="muted small inset">
                 {plan.matched > 0 &&
                   `${plan.matched} match questions this project already had, so their earlier answers stay attached. `}
                 {plan.skipped > 0 && `${plan.skipped} are already in the project and will be skipped.`}
@@ -256,8 +241,7 @@ export function ImportPage() {
             <div className="button-row">
               <button
                 type="button"
-                className="button"
-                style={{ flex: '0 0 auto' }}
+                className="button fixed"
                 onClick={() => {
                   setItems([])
                   setStep({ kind: 'choose' })

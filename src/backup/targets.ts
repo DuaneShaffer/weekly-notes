@@ -1,10 +1,5 @@
 import { backupFileName, type BackupFile } from './format'
 
-/**
- * Somewhere a backup can be sent. Local files are the only target today; a
- * cloud target (for example Google Drive's appDataFolder) can implement the
- * same interface later without touching the export logic.
- */
 export interface BackupTarget {
   id: string
   label: string
@@ -19,7 +14,7 @@ function toFile(backup: BackupFile): File {
 }
 
 /** iOS share sheet, which offers "Save to Files", AirDrop and mail. */
-export const shareSheetTarget: BackupTarget = {
+const shareSheetTarget: BackupTarget = {
   id: 'share',
   label: 'Share or save to Files',
   isAvailable() {
@@ -38,7 +33,7 @@ export const shareSheetTarget: BackupTarget = {
   },
 }
 
-export const downloadTarget: BackupTarget = {
+const downloadTarget: BackupTarget = {
   id: 'download',
   label: 'Download file',
   isAvailable: () => true,

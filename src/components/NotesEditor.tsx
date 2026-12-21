@@ -20,7 +20,7 @@ interface NotesEditorProps {
   autoFocus?: boolean
 }
 
-/** Ruled-paper notes field that saves as you type. Remount with a key to edit another record. */
+/** Remount with a key to edit another record. */
 export function NotesEditor({ label, draftKey, initialValue, placeholder, save, autoFocus }: NotesEditorProps) {
   const id = useId()
   const [value, setValue] = useState(() => readDraft(draftKey) ?? initialValue)

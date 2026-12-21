@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
-import { ChevronRight, Gear } from '../components/Icons'
+import { Gear } from '../components/Icons'
+import { LinkRow } from '../components/LinkRow'
 import { LoadError, Loading } from '../components/States'
 import { useQuery } from '../hooks/useQuery'
-import { listProjects, listQuestions, listRecentSessions, listSessions } from '../db/repo'
+import { getOverview } from '../db/repo'
 import { getLastExportAt } from '../backup/backup'
-import { daysSince, formatDate } from '../lib/dates'
+import { daysSince, formatDate, formatDaysAgo } from '../lib/dates'
 import { isIos, isStandalone } from '../lib/platform'
+import { readLocal, writeLocal } from '../lib/storage'
 import { termsFor } from '../lib/terms'
 import { SessionRow } from './SessionRow'
 
@@ -15,23 +17,14 @@ const BACKUP_NUDGE_DAYS = 14
 const INSTALL_HINT_KEY = 'installHintDismissed'
 
 async function loadHome() {
-  const projects = await listProjects()
-  const rows = await Promise.all(
-    projects.map(async (project) => {
-      const [questions, sessions] = await Promise.all([listQuestions(project.id), listSessions(project.id)])
-      return { project, questionCount: questions.length, lastSession: sessions[0] }
-    }),
-  )
-  const recent = await listRecentSessions(5)
-  const lastExportAt = await getLastExportAt()
-  const hasAnswers = recent.some((s) => s.answered > 0)
-  return { rows, recent, lastExportAt, hasAnswers }
+  const [{ projects, recent }, lastExportAt] = await Promise.all([getOverview(5), getLastExportAt()])
+  return { projects, recent, lastExportAt, hasAnswers: recent.some((s) => s.answered > 0) }
 }
 
 export function HomePage() {
   const { data, error } = useQuery(loadHome, [])
   const [installHint, setInstallHint] = useState(
-    () => isIos() && !isStandalone() && localStorage.getItem(INSTALL_HINT_KEY) !== '1',
+    () => isIos() && !isStandalone() && readLocal(INSTALL_HINT_KEY) !== '1',
   )
 
   const backupDue =
@@ -66,7 +59,7 @@ export function HomePage() {
                   type="button"
                   className="link-button"
                   onClick={() => {
-                    localStorage.setItem(INSTALL_HINT_KEY, '1')
+                    writeLocal(INSTALL_HINT_KEY, '1')
                     setInstallHint(false)
                   }}
                 >
@@ -80,14 +73,14 @@ export function HomePage() {
             <div className="callout">
               <p>
                 {data.lastExportAt
-                  ? `Your last backup was ${daysSince(data.lastExportAt)} days ago.`
+                  ? `Your last backup was ${formatDaysAgo(data.lastExportAt)}.`
                   : 'Your notes have not been backed up yet.'}{' '}
                 Notes live only on this device. <Link to="/settings">Export a backup</Link>
               </p>
             </div>
           )}
 
-          {data.rows.length === 0 ? (
+          {data.projects.length === 0 ? (
             <div className="empty">
               <h2>Start your first project</h2>
               <p>
@@ -105,20 +98,17 @@ export function HomePage() {
                 <Link to="/projects/new">New project</Link>
               </div>
               <ul className="list">
-                {data.rows.map(({ project, questionCount, lastSession }) => (
+                {data.projects.map(({ project, itemCount, lastSession }) => (
                   <li key={project.id}>
-                    <Link className="row" to={`/projects/${project.id}`}>
+                    <LinkRow to={`/projects/${project.id}`}>
                       <span className="row-main">
                         <span className="row-title">{project.name}</span>
                         <span className="row-meta">
-                          {termsFor(project).count(questionCount)}
+                          {termsFor(project).count(itemCount)}
                           {lastSession ? `, last met ${formatDate(lastSession.date)}` : ''}
                         </span>
                       </span>
-                      <span className="row-chevron">
-                        <ChevronRight />
-                      </span>
-                    </Link>
+                    </LinkRow>
                   </li>
                 ))}
               </ul>

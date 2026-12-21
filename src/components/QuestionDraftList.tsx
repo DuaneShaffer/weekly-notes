@@ -9,13 +9,11 @@ export interface DraftItem {
   text: string
   section: string
   include: boolean
-  page?: number
 }
 
 interface DraftListProps {
   items: DraftItem[]
   onChange: (items: DraftItem[]) => void
-  /** Import review shows include toggles and merge; the editor shows reordering. */
   mode: 'edit' | 'review'
   terms: Terms
 }
@@ -42,13 +40,11 @@ function DraftText({
       placeholder={placeholder}
       aria-label={label}
       onChange={(e) => onChange(e.target.value)}
-      style={{ overflow: 'hidden', resize: 'none' }}
     />
   )
 }
 
 export function QuestionDraftList({ items, onChange, mode, terms }: DraftListProps) {
-  const people = terms.item === 'person'
   const update = (index: number, patch: Partial<DraftItem>) =>
     onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   const move = (index: number, delta: number) => {
@@ -78,14 +74,13 @@ export function QuestionDraftList({ items, onChange, mode, terms }: DraftListPro
               value={item.text}
               onChange={(text) => update(index, { text })}
               label={`${terms.Item} ${index + 1}`}
-              placeholder={people ? 'Name' : 'Question'}
+              placeholder={terms.namePlaceholder}
             />
             <input
               className="input"
-              style={{ gridColumn: 2 }}
               value={item.section}
-              placeholder={people ? 'Group (optional)' : 'Section (optional)'}
-              aria-label={`${people ? 'Group' : 'Section'} for ${terms.item} ${index + 1}`}
+              placeholder={`${terms.groupLabel} (optional)`}
+              aria-label={`${terms.groupLabel} for ${terms.item} ${index + 1}`}
               onChange={(e) => update(index, { section: e.target.value })}
             />
             <div className="edit-tools">

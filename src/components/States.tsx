@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { TopBar } from './TopBar'
 import { errorText } from '../lib/errors'
@@ -34,5 +35,13 @@ export function LoadError({ error }: { error: unknown }) {
         <p>Close the app completely and open it again. If this keeps happening, restore a backup from Settings.</p>
       </div>
     </main>
+  )
+}
+
+export function ErrorCallout({ children }: { children: ReactNode }) {
+  return (
+    <div className="callout warning" role="alert">
+      {children}
+    </div>
   )
 }

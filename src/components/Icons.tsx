@@ -58,10 +58,3 @@ export const Merge = () => (
     <path d="M8 4v5a4 4 0 0 0 4 4 4 4 0 0 1 4 4v3M16 4v5a4 4 0 0 1-2 3.5M12 17l4 3 4-3" />
   </Icon>
 )
-export const More = () => (
-  <Icon>
-    <circle cx="5" cy="12" r="1.3" fill="currentColor" />
-    <circle cx="12" cy="12" r="1.3" fill="currentColor" />
-    <circle cx="19" cy="12" r="1.3" fill="currentColor" />
-  </Icon>
-)

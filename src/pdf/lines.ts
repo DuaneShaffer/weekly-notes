@@ -6,7 +6,6 @@ export interface TextLine {
   gapBefore: number
 }
 
-/** The subset of a pdf.js TextItem this module reads. */
 export interface PositionedText {
   str: string
   transform: number[]
@@ -31,7 +30,6 @@ function toRun(item: PositionedText): Run {
   return { str: item.str, x, y, size, width: item.width }
 }
 
-/** Rebuilds reading-order lines from positioned text runs on one page. */
 export function linesFromItems(items: PositionedText[], page: number): TextLine[] {
   const runs = items
     .filter((item) => item.str.length > 0)
@@ -65,7 +63,7 @@ export function linesFromItems(items: PositionedText[], page: number): TextLine[
   return lines
 }
 
-/** Lines from pasted text: blank lines mark paragraph breaks. */
+/** Blank lines mark paragraph breaks. */
 export function linesFromPlainText(text: string): TextLine[] {
   const lines: TextLine[] = []
   let gap = PAGE_START_GAP

@@ -1,15 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { HistoryEntry } from '../db/repo'
+import { formatDate } from '../lib/dates'
 
 function DateRail({ date }: { date: string }) {
-  const [y, m, d] = date.split('-').map(Number)
-  const value = new Date(y, m - 1, d)
-  const dayMonth = value.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
   return (
     <div className="history-date">
-      {dayMonth}
-      <span className="year">{y}</span>
+      {formatDate(date, { year: false })}
+      <span className="year">{date.slice(0, 4)}</span>
     </div>
   )
 }
@@ -28,27 +26,27 @@ export function HistoryList({ entries, emptyText, linkToSession }: HistoryListPr
   const shown = showAll ? entries : entries.slice(0, INITIAL_COUNT)
   return (
     <>
-    <ol className="history">
-      {shown.map(({ answer, session }) => (
-        <li key={answer.id} className="history-entry">
-          <DateRail date={session.date} />
-          <div className="history-body">
-            {session.title && <p className="history-title">{session.title}</p>}
-            <p className="history-notes">{answer.notes}</p>
-            {linkToSession && (
-              <Link className="history-link" to={`/sessions/${session.id}/q/${answer.questionId}`}>
-                Open that session
-              </Link>
-            )}
-          </div>
-        </li>
-      ))}
-    </ol>
-    {shown.length < entries.length && (
-      <button type="button" className="button block plain" onClick={() => setShowAll(true)}>
-        Show all {entries.length}
-      </button>
-    )}
+      <ol className="history">
+        {shown.map(({ answer, session }) => (
+          <li key={answer.id} className="history-entry">
+            <DateRail date={session.date} />
+            <div className="history-body">
+              {session.title && <p className="history-title">{session.title}</p>}
+              <p className="history-notes">{answer.notes}</p>
+              {linkToSession && (
+                <Link className="history-link" to={`/sessions/${session.id}/q/${answer.questionId}`}>
+                  Open that session
+                </Link>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {shown.length < entries.length && (
+        <button type="button" className="button block plain" onClick={() => setShowAll(true)}>
+          Show all {entries.length}
+        </button>
+      )}
     </>
   )
 }

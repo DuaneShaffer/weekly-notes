@@ -1,4 +1,4 @@
-export interface SectionGroup<T> {
+interface SectionGroup<T> {
   key: string
   section: string
   items: { item: T; index: number }[]

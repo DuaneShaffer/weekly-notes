@@ -2,13 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { Sheet } from '../components/Sheet'
-import { ChevronRight } from '../components/Icons'
+import { LinkRow } from '../components/LinkRow'
+import { QuestionList } from '../components/QuestionList'
+import { SessionFields } from '../components/SessionFields'
 import { LoadError, Loading, NotFound } from '../components/States'
 import { LONG_TOAST_MS, useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
-import { createSession, getProject, listQuestions, listSessions, summarizeSessions } from '../db/repo'
+import { createSession, getProject, listQuestions, listSessions, splitArchived, summarizeSessions } from '../db/repo'
 import { todayLocal } from '../lib/dates'
-import { groupBySection } from '../lib/sections'
 import { termsFor } from '../lib/terms'
 import { SessionRow } from './SessionRow'
 import { errorText } from '../lib/errors'
@@ -16,13 +17,12 @@ import { errorText } from '../lib/errors'
 async function loadProject(projectId: string) {
   const project = await getProject(projectId)
   if (!project) return null
-  const [all, sessions] = await Promise.all([listQuestions(projectId, { includeArchived: true }), listSessions(projectId)])
-  return {
-    project,
-    questions: all.filter((q) => !q.archived),
-    removed: all.filter((q) => q.archived),
-    sessions: await summarizeSessions(sessions),
-  }
+  const [all, sessions] = await Promise.all([
+    listQuestions(projectId, { includeArchived: true }),
+    listSessions(projectId).then(summarizeSessions),
+  ])
+  const { active, archived } = splitArchived(all)
+  return { project, questions: active, removed: archived, sessions }
 }
 
 export function ProjectPage() {
@@ -42,7 +42,6 @@ export function ProjectPage() {
   const { project, questions, removed, sessions } = data
   const today = sessions.find((s) => s.session.date === todayLocal())
   const terms = termsFor(project)
-  const people = project.kind === 'people'
 
   async function start(event: FormEvent) {
     event.preventDefault()
@@ -80,7 +79,7 @@ export function ProjectPage() {
         </header>
 
         {questions.length === 0 ? (
-          people ? (
+          !terms.canImport ? (
             <div className="empty">
               <h2>Add the people in your group</h2>
               <p>Each session you’ll step through them one by one, with their earlier entries underneath.</p>
@@ -105,7 +104,7 @@ export function ProjectPage() {
             <Link className="button primary" to={`/sessions/${today.session.id}`}>
               Continue today’s session
             </Link>
-            <button type="button" className="button" style={{ flex: '0 0 auto' }} onClick={openStart}>
+            <button type="button" className="button fixed" onClick={openStart}>
               New
             </button>
           </div>
@@ -138,31 +137,14 @@ export function ProjectPage() {
               <h2>
                 {terms.Items} <span className="count">{questions.length}</span>
               </h2>
-              <span style={{ display: 'flex', gap: 18 }}>
-                {!people && <Link to={`/projects/${project.id}/import`}>Import</Link>}
+              <span className="heading-links">
+                {terms.canImport && <Link to={`/projects/${project.id}/import`}>Import</Link>}
                 <Link to={`/projects/${project.id}/questions`}>Edit</Link>
               </span>
             </div>
-            <ul className="list">
-              {groupBySection(questions).map((group) => (
-                <li key={group.key}>
-                  {group.section && <div className="list-group-label">{group.section}</div>}
-                  <ul className="list">
-                    {group.items.map(({ item: q, index }) => (
-                      <li key={q.id}>
-                        <Link className="row" to={`/questions/${q.id}`}>
-                          <span className="q-number">{index + 1}</span>
-                          <span className="row-main clamp-2">{q.text}</span>
-                          <span className="row-chevron">
-                            <ChevronRight />
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
+            <QuestionList questions={questions} to={(q) => `/questions/${q.id}`}>
+              {(q) => <span className="row-main clamp-2">{q.text}</span>}
+            </QuestionList>
           </section>
         )}
         {removed.length > 0 && (
@@ -173,12 +155,9 @@ export function ProjectPage() {
             <ul className="list">
               {removed.map((q) => (
                 <li key={q.id}>
-                  <Link className="row" to={`/questions/${q.id}`}>
+                  <LinkRow to={`/questions/${q.id}`}>
                     <span className="row-main clamp-2">{q.text}</span>
-                    <span className="row-chevron">
-                      <ChevronRight />
-                    </span>
-                  </Link>
+                  </LinkRow>
                 </li>
               ))}
             </ul>
@@ -192,20 +171,13 @@ export function ProjectPage() {
           <p>
             {terms.count(questions.length)} in {project.name}.
           </p>
-          <label className="field">
-            <span className="field-label">Date</span>
-            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-          </label>
-          <label className="field">
-            <span className="field-label">Title</span>
-            <input
-              className="input"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Optional, such as “Chapter 4”"
-              maxLength={120}
-            />
-          </label>
+          <SessionFields
+            date={date}
+            title={title}
+            onDate={setDate}
+            onTitle={setTitle}
+            titlePlaceholder="Optional, such as “Chapter 4”"
+          />
           <div className="sheet-actions">
             <button type="submit" className="button primary block" disabled={busy || !date}>
               Start session

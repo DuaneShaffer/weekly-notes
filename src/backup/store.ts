@@ -1,70 +1,82 @@
 import type { IDBPTransaction } from 'idb'
-import { getDB, runTx, type NotesDB } from '../db/db'
+import { read, runTx, type NotesDB } from '../db/db'
+import { getMeta } from '../db/repo'
 import { STORE_NAMES, type AppData } from '../db/types'
-import { notifyDataChange } from '../lib/events'
+import { countRecords, type RecordCounts } from './format'
 import { nowIso } from '../lib/ids'
 import { clearAllDrafts } from '../lib/drafts'
 
-export const SNAPSHOT_KEY = 'restoreSnapshot'
-export const LAST_EXPORT_KEY = 'lastExportAt'
+const SNAPSHOT_KEY = 'restoreSnapshot'
+const SNAPSHOT_TAKEN_KEY = 'restoreSnapshotTakenAt'
 
-export interface RestoreSnapshot {
+interface RestoreSnapshot {
   takenAt: string
-  reason: 'replace' | 'merge'
   data: AppData
 }
 
-export async function readAllData(): Promise<AppData> {
-  const [projects, questions, sessions, answers] = await runTx(STORE_NAMES, 'readonly', (tx) =>
-    Promise.all([
-      tx.objectStore('projects').getAll(),
-      tx.objectStore('questions').getAll(),
-      tx.objectStore('sessions').getAll(),
-      tx.objectStore('answers').getAll(),
-    ]),
+type AnyTx = IDBPTransaction<NotesDB, ArrayLike<(typeof STORE_NAMES)[number] | 'meta'>, IDBTransactionMode>
+
+function readStores(tx: AnyTx): Promise<AppData> {
+  return Promise.all(STORE_NAMES.map((name) => tx.objectStore(name).getAll())).then(
+    ([projects, questions, sessions, answers]) => ({ projects, questions, sessions, answers }) as AppData,
   )
-  return { projects, questions, sessions, answers }
 }
 
-export function isEmpty(data: AppData): boolean {
-  return STORE_NAMES.every((name) => data[name].length === 0)
+export function readAllData(): Promise<AppData> {
+  return runTx(STORE_NAMES, 'readonly', readStores)
+}
+
+export function countStoredRecords(): Promise<RecordCounts> {
+  return runTx(STORE_NAMES, 'readonly', async (tx) => {
+    const [projects, questions, sessions, answers] = await Promise.all(
+      STORE_NAMES.map((name) => tx.objectStore(name).count()),
+    )
+    return { projects, questions, sessions, answers }
+  })
+}
+
+export function isEmpty(counts: RecordCounts): boolean {
+  return Object.values(counts).every((n) => n === 0)
 }
 
 const WRITE_STORES = [...STORE_NAMES, 'meta'] as const
 type WriteTx = IDBPTransaction<NotesDB, typeof WRITE_STORES, 'readwrite'>
 
 /** Saved in the same transaction as the restore, so a failed restore leaves no stale undo. */
-async function writeSnapshot(tx: WriteTx, reason: RestoreSnapshot['reason'], data: AppData): Promise<void> {
+async function writeSnapshot(tx: WriteTx, data: AppData): Promise<void> {
   const meta = tx.objectStore('meta')
-  if (isEmpty(data)) await meta.delete(SNAPSHOT_KEY)
-  else await meta.put({ key: SNAPSHOT_KEY, value: { takenAt: nowIso(), reason, data } satisfies RestoreSnapshot })
+  if (isEmpty(countRecords(data))) {
+    await Promise.all([meta.delete(SNAPSHOT_KEY), meta.delete(SNAPSHOT_TAKEN_KEY)])
+    return
+  }
+  const takenAt = nowIso()
+  await Promise.all([
+    meta.put({ key: SNAPSHOT_KEY, value: { takenAt, data } satisfies RestoreSnapshot }),
+    meta.put({ key: SNAPSHOT_TAKEN_KEY, value: takenAt }),
+  ])
 }
 
 async function replaceStores(tx: WriteTx, data: AppData): Promise<void> {
-  for (const name of STORE_NAMES) await tx.objectStore(name).clear()
-  await Promise.all([
-    ...data.projects.map((r) => tx.objectStore('projects').add(r)),
-    ...data.questions.map((r) => tx.objectStore('questions').add(r)),
-    ...data.sessions.map((r) => tx.objectStore('sessions').add(r)),
-    ...data.answers.map((r) => tx.objectStore('answers').add(r)),
-  ])
+  await Promise.all(STORE_NAMES.map((name) => tx.objectStore(name).clear()))
+  await Promise.all(
+    STORE_NAMES.flatMap((name) =>
+      (data[name] as { id: string }[]).map((record) => tx.objectStore(name).add(record as never)),
+    ),
+  )
 }
 
 /** Replaces everything with `data`. The data it replaces is kept so the restore can be undone. */
 export async function replaceAllData(data: AppData): Promise<void> {
-  const current = await readAllData()
   await runTx(WRITE_STORES, 'readwrite', async (tx) => {
-    await writeSnapshot(tx, 'replace', current)
+    await writeSnapshot(tx, await readStores(tx))
     await replaceStores(tx, data)
   })
   clearAllDrafts()
-  notifyDataChange()
 }
 
 export interface MergeResult {
   added: number
   updated: number
-  unchanged: number
 }
 
 type Stamped = { id: string; updatedAt: string }
@@ -73,77 +85,66 @@ type Stamped = { id: string; updatedAt: string }
  * Adds records the device does not have. Where both sides have the same
  * record, the more recently modified copy wins.
  */
-export async function mergeData(incoming: AppData): Promise<MergeResult> {
-  const current = await readAllData()
-  const result = await runTx(WRITE_STORES, 'readwrite', async (tx) => {
-    const result: MergeResult = { added: 0, updated: 0, unchanged: 0 }
-    await writeSnapshot(tx, 'merge', current)
+export function mergeData(incoming: AppData): Promise<MergeResult> {
+  return runTx(WRITE_STORES, 'readwrite', async (tx) => {
+    const current = await readStores(tx)
+    await writeSnapshot(tx, current)
+    const result: MergeResult = { added: 0, updated: 0 }
+    const writes: Promise<unknown>[] = []
 
-    async function mergeInto<T extends Stamped>(
-      store: { get(id: string): Promise<T | undefined>; put(value: T): Promise<unknown> },
-      records: T[],
-    ) {
-      for (const record of records) {
-        const current = await store.get(record.id)
-        if (!current) {
-          await store.put(record)
-          result.added++
-        } else if (record.updatedAt > current.updatedAt) {
-          await store.put(record)
-          result.updated++
-        } else {
-          result.unchanged++
-        }
-      }
+    function pick<T extends Stamped>(local: T[], records: T[]): T[] {
+      const byId = new Map(local.map((r) => [r.id, r]))
+      return records.filter((record) => {
+        const existing = byId.get(record.id)
+        if (existing && record.updatedAt <= existing.updatedAt) return false
+        result[existing ? 'updated' : 'added']++
+        return true
+      })
     }
 
-    await mergeInto(tx.objectStore('projects'), incoming.projects)
-
-    const questions = tx.objectStore('questions')
     const nextOrder = new Map<string, number>()
-    const incomingQuestions = []
-    for (const question of [...incoming.questions].sort((a, b) => a.order - b.order)) {
-      if (await questions.get(question.id)) {
-        incomingQuestions.push(question)
-        continue
-      }
-      if (!nextOrder.has(question.projectId)) {
-        const local = await questions.index('projectId').getAll(question.projectId)
-        nextOrder.set(question.projectId, local.length ? Math.max(...local.map((q) => q.order)) + 1 : 0)
-      }
-      const order = nextOrder.get(question.projectId)!
-      nextOrder.set(question.projectId, order + 1)
-      incomingQuestions.push({ ...question, order })
-    }
-    await mergeInto(questions, incomingQuestions)
-    await mergeInto(tx.objectStore('sessions'), incoming.sessions)
+    for (const q of current.questions)
+      nextOrder.set(q.projectId, Math.max(nextOrder.get(q.projectId) ?? 0, q.order + 1))
+    const localQuestionIds = new Set(current.questions.map((q) => q.id))
+    const incomingQuestions = [...incoming.questions]
+      .sort((a, b) => a.order - b.order)
+      .map((question) => {
+        if (localQuestionIds.has(question.id)) return question
+        const order = nextOrder.get(question.projectId) ?? 0
+        nextOrder.set(question.projectId, order + 1)
+        return { ...question, order }
+      })
 
-    const answers = tx.objectStore('answers')
+    for (const r of pick(current.projects, incoming.projects)) writes.push(tx.objectStore('projects').put(r))
+    for (const r of pick(current.questions, incomingQuestions)) writes.push(tx.objectStore('questions').put(r))
+    for (const r of pick(current.sessions, incoming.sessions)) writes.push(tx.objectStore('sessions').put(r))
+
+    const pairKey = (a: { sessionId: string; questionId: string }) => `${a.sessionId}\u0000${a.questionId}`
+    const answersById = new Map(current.answers.map((a) => [a.id, a]))
+    const answersByPair = new Map(current.answers.map((a) => [pairKey(a), a]))
     for (const answer of incoming.answers) {
-      const byId = await answers.get(answer.id)
-      const byPair = await answers.index('sessionQuestion').get([answer.sessionId, answer.questionId])
-      const current = byId ?? byPair
-      if (!current) {
-        await answers.put(answer)
-        result.added++
-      } else if (answer.updatedAt > current.updatedAt) {
-        if (byPair && byPair.id !== answer.id) await answers.delete(byPair.id)
-        await answers.put(answer)
-        result.updated++
-      } else {
-        result.unchanged++
-      }
+      const byPair = answersByPair.get(pairKey(answer))
+      const existing = answersById.get(answer.id) ?? byPair
+      if (existing && answer.updatedAt <= existing.updatedAt) continue
+      result[existing ? 'updated' : 'added']++
+      if (byPair && byPair.id !== answer.id) writes.push(tx.objectStore('answers').delete(byPair.id))
+      writes.push(tx.objectStore('answers').put(answer))
     }
 
+    await Promise.all(writes)
     return result
   })
-  notifyDataChange()
-  return result
 }
 
-export async function getSnapshot(): Promise<RestoreSnapshot | undefined> {
-  const row = await (await getDB()).get('meta', SNAPSHOT_KEY)
-  return row?.value as RestoreSnapshot | undefined
+export function getSnapshot(): Promise<RestoreSnapshot | undefined> {
+  return getMeta<RestoreSnapshot>(SNAPSHOT_KEY)
+}
+
+export async function getSnapshotTakenAt(): Promise<string | undefined> {
+  const takenAt = await getMeta<string>(SNAPSHOT_TAKEN_KEY)
+  if (takenAt) return takenAt
+  const hasLegacySnapshot = await read((db) => db.count('meta', SNAPSHOT_KEY))
+  return hasLegacySnapshot ? (await getSnapshot())?.takenAt : undefined
 }
 
 export async function undoLastRestore(): Promise<void> {
@@ -151,8 +152,7 @@ export async function undoLastRestore(): Promise<void> {
   if (!snapshot) throw new Error('There is no restore to undo.')
   await runTx(WRITE_STORES, 'readwrite', async (tx) => {
     await replaceStores(tx, snapshot.data)
-    await tx.objectStore('meta').delete(SNAPSHOT_KEY)
+    await Promise.all([tx.objectStore('meta').delete(SNAPSHOT_KEY), tx.objectStore('meta').delete(SNAPSHOT_TAKEN_KEY)])
   })
   clearAllDrafts()
-  notifyDataChange()
 }

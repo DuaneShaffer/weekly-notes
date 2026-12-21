@@ -2,12 +2,12 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { ConfirmSheet } from '../components/Sheet'
-import { Loading, NotFound } from '../components/States'
+import { ErrorCallout, LoadError, Loading, NotFound } from '../components/States'
 import { useToast } from '../components/Toast'
 import { useQuery } from '../hooks/useQuery'
 import { createProject, deleteProject, getProject, listQuestions, listSessions, updateProject } from '../db/repo'
 import type { Project, ProjectKind } from '../db/types'
-import { defaultNotesLabel, termsFor } from '../lib/terms'
+import { termsForKind } from '../lib/terms'
 import { requestPersistentStorage } from '../lib/platform'
 import { errorText } from '../lib/errors'
 
@@ -17,9 +17,10 @@ export function NewProjectPage() {
 
 export function EditProjectPage() {
   const { projectId = '' } = useParams()
-  const { data: project, loading } = useQuery(() => getProject(projectId), [projectId])
-  if (loading && !project) return <Loading />
-  if (!project) return <NotFound what="Project" />
+  const { data: project, error } = useQuery(async () => (await getProject(projectId)) ?? null, [projectId])
+  if (error) return <LoadError error={error} />
+  if (project === undefined) return <Loading />
+  if (project === null) return <NotFound what="Project" />
   return <ProjectForm project={project} />
 }
 
@@ -40,6 +41,7 @@ function ProjectForm({ project }: { project?: Project }) {
   }, [project?.id])
 
   const backTo = project ? `/projects/${project.id}` : '/'
+  const terms = termsForKind(kind)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -96,7 +98,7 @@ function ProjectForm({ project }: { project?: Project }) {
             />
           </label>
           {!project && (
-            <fieldset className="field" style={{ border: 0, padding: 0, margin: '16px 0 0' }}>
+            <fieldset className="field">
               <legend className="field-label">What will you take notes on?</legend>
               <div className="list">
                 <label className="radio-row">
@@ -106,7 +108,7 @@ function ProjectForm({ project }: { project?: Project }) {
                     <span className="row-meta">The same questions each session, often from a PDF</span>
                   </span>
                 </label>
-                <label className="radio-row" style={{ borderTop: '1px solid var(--rule)' }}>
+                <label className="radio-row">
                   <input type="radio" name="kind" checked={kind === 'people'} onChange={() => setKind('people')} />
                   <span>
                     People
@@ -122,10 +124,12 @@ function ProjectForm({ project }: { project?: Project }) {
               className="input"
               value={notesLabel}
               onChange={(e) => setNotesLabel(e.target.value)}
-              placeholder={defaultNotesLabel(kind)}
+              placeholder={terms.notesLabel}
               maxLength={60}
             />
-            <span className="field-hint">Shown above each {project ? termsFor(project).item : kind === 'people' ? 'person' : 'question'}’s notes. Leave blank for “{defaultNotesLabel(kind)}”.</span>
+            <span className="field-hint">
+              Shown above each {terms.item}’s notes. Leave blank for “{terms.notesLabel}”.
+            </span>
           </label>
           <label className="field">
             <span className="field-label">Description</span>
@@ -138,21 +142,19 @@ function ProjectForm({ project }: { project?: Project }) {
             />
           </label>
           {error && (
-            <div className="callout warning" style={{ marginTop: 16 }}>
+            <ErrorCallout>
               <p>{error}</p>
-            </div>
+            </ErrorCallout>
           )}
-          <div style={{ marginTop: 24 }}>
-            <button type="submit" className="button primary block" disabled={busy || !name.trim()}>
-              {project ? 'Save project' : 'Create project'}
-            </button>
-          </div>
+          <button type="submit" className="button primary block form-submit" disabled={busy || !name.trim()}>
+            {project ? 'Save project' : 'Create project'}
+          </button>
         </form>
 
         {project && (
           <section className="panel">
             <h2>Delete project</h2>
-            <p>Deletes the project with all its {termsFor(project).items}, sessions and notes.</p>
+            <p>Deletes the project with all its {terms.items}, sessions and notes.</p>
             <button type="button" className="button danger block" onClick={() => setConfirmDelete(true)}>
               Delete project
             </button>
@@ -165,7 +167,7 @@ function ProjectForm({ project }: { project?: Project }) {
         title={`Delete ${project?.name ?? 'project'}?`}
         message={
           <p>
-            This deletes {project ? termsFor(project).count(counts?.questions ?? 0) : ''} and {counts?.sessions ?? 0} sessions with all their notes. It
+            This deletes {terms.count(counts?.questions ?? 0)} and {counts?.sessions ?? 0} sessions with all their notes. It
             can’t be undone. Export a backup from Settings first if you might need them.
           </p>
         }
